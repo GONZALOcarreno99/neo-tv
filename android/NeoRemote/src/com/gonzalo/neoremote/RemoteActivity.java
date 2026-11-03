@@ -97,7 +97,7 @@ public class RemoteActivity extends Activity {
     private long lastFind;
 
     private boolean land;
-    private TextView statusText, powerLabel, cleanLabel, kbStatus, micLabel;
+    private TextView statusText, powerLabel, cleanLabel, pcLabel, kbStatus, micLabel;
     private View statusDot, micBtn;
     private GradientDrawable micBg;
     private EditText input;
@@ -223,9 +223,9 @@ public class RemoteActivity extends Activity {
         c.setGravity(Gravity.CENTER_HORIZONTAL);
         c.setPadding(dp(24), dp(22), dp(24), dp(22));
         GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] { 0xFF171C27, CARD });
+                new int[] { 0xE01B2131, 0xE0101420 });
         g.setCornerRadius(dp(28));
-        g.setStroke(dp(1), 0x14FFFFFF);
+        g.setStroke(dp(1), 0x1CFFFFFF);
         c.setBackground(g);
         return c;
     }
@@ -261,6 +261,7 @@ public class RemoteActivity extends Activity {
             col.addView(t, lin(-2, -2, 0, 8, 0, 0));
             if (icon == Ico.POWER) powerLabel = t;
             if (icon == Ico.CLEAN) cleanLabel = t;
+            if (icon == Ico.PC) pcLabel = t;
         }
         return col;
     }
@@ -281,7 +282,19 @@ public class RemoteActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackground(new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { BG1, BG2 }));
+        // fondo con un brillo celeste arriba a la izquierda y uno índigo abajo a la derecha (igual que la web)
+        GradientDrawable base = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] { 0xFF0C1018, BG2 });
+        GradientDrawable glowA = new GradientDrawable();
+        glowA.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowA.setColors(new int[] { 0x2822D3EE, 0x0022D3EE });
+        glowA.setGradientCenter(0.18f, 0f);
+        glowA.setGradientRadius(dp(700));
+        GradientDrawable glowB = new GradientDrawable();
+        glowB.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowB.setColors(new int[] { 0x1A6366F1, 0x006366F1 });
+        glowB.setGradientCenter(1f, 1f);
+        glowB.setGradientRadius(dp(560));
+        root.setBackground(new android.graphics.drawable.LayerDrawable(new android.graphics.drawable.Drawable[] { base, glowA, glowB }));
         root.setPadding(dp(28), dp(20), dp(28), dp(20));
 
         // cabecera
@@ -317,7 +330,7 @@ public class RemoteActivity extends Activity {
 
         // cruceta
         LinearLayout pad = card();
-        pad.setGravity(Gravity.CENTER_HORIZONTAL);
+        pad.setGravity(Gravity.CENTER); // centrado también en alto: sin hueco vacío abajo
         DPad.Listener padKeys = new DPad.Listener() {
             @Override public void onKey(int code) { key(code); }
             @Override public void onLongOk() { line("l 23"); }
@@ -363,7 +376,8 @@ public class RemoteActivity extends Activity {
 
         // encendido y volumen
         LinearLayout mid = card();
-        mid.addView(roundBtn(Ico.POWER, "Encender", 92, 0xFFFF6B6B, 0xFFC0283A, this::power), lin(-2, -2, 0, 4, 0, 26));
+        mid.setGravity(Gravity.CENTER);
+        mid.addView(roundBtn(Ico.POWER, "Encender", 92, 0xFFFF6B6B, 0xFFC0283A, this::power), lin(-2, -2, 0, 0, 0, 26));
         LinearLayout vol = new LinearLayout(this);
         vol.setOrientation(LinearLayout.VERTICAL);
         vol.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -374,9 +388,18 @@ public class RemoteActivity extends Activity {
         vl.setLetterSpacing(0.2f);
         vol.addView(vl, lin(-2, -2, 0, 12, 0, 12));
         vol.addView(roundBtn(Ico.VOL_DOWN, null, 64, 0xFF262B36, 0xFF171A21, () -> key(25)));
-        mid.addView(vol, lin(84, -2, 0, 0, 0, 22));
-        mid.addView(roundBtn(Ico.MUTE, "Silencio", 56, 0xFF262B36, 0xFF171A21, () -> key(164)), lin(-2, -2, 0, 0, 0, 22));
-        mid.addView(roundBtn(Ico.CLEAN, "Limpiar", 56, 0xFF262B36, 0xFF171A21, this::cleanCache));
+        // silencio va dentro del grupo de volumen, separado por una línea fina
+        View sep = new View(this);
+        sep.setBackgroundColor(0x1AFFFFFF);
+        vol.addView(sep, lin(36, 1, 0, 12, 0, 12));
+        vol.addView(roundBtn(Ico.MUTE, null, 56, 0xFF262B36, 0xFF171A21, () -> key(164)));
+        mid.addView(vol, lin(84, -2, 0, 0, 0, 24));
+        LinearLayout tools = new LinearLayout(this);
+        tools.setGravity(Gravity.CENTER_HORIZONTAL);
+        // la columna del medio deja 122 dp: dos botones de 52 + márgenes de 3
+        tools.addView(roundBtn(Ico.CLEAN, "Limpiar", 52, 0xFF262B36, 0xFF171A21, this::cleanCache), lin(-2, -2, 3, 0, 3, 0));
+        tools.addView(roundBtn(Ico.PC, "PC", 52, 0xFF262B36, 0xFF171A21, this::pcMenu), lin(-2, -2, 3, 0, 3, 0));
+        mid.addView(tools);
 
         // teclado, voz y apps
         LinearLayout right = card();
@@ -1151,6 +1174,244 @@ public class RemoteActivity extends Activity {
                 Toast.makeText(this, m, Toast.LENGTH_LONG).show();
             });
         }, "clean").start();
+    }
+
+    // ---------- PC de la casa ----------
+    // La clave de la PC vive solo en el almacenamiento privado de NEO (en la TV). La tablet lee una copia
+    // SIN clave (MAC, IP, puerto): con eso sabe si la PC está prendida y la prende con Magic Packet.
+    // Apagar/suspender: le pide a NEO por ADB que lo haga, y lee la respuesta que deja NEO.
+
+    private static final String NEO_FILES = "/sdcard/Android/data/com.gonzalo.neolauncher/files/";
+    private static final String PC_CFG = NEO_FILES + "pc_public.txt";
+    private static final String PC_RESULT = NEO_FILES + "pc_result.txt";
+    private static final String PC_ASK = "am start-foreground-service -n com.gonzalo.neolauncher/.WebRemoteService"
+            + " -a com.gonzalo.neolauncher.PC --es do ";
+
+    private void pcMenu() {
+        if (!pcLabel.isEnabled()) return;
+        pcLabel.setEnabled(false);
+        pcLabel.setText("…");
+        new Thread(() -> {
+            java.util.Map<String, String> c = pcConfig();
+            final boolean online = c != null && pcOnline(c);
+            ui.post(() -> {
+                pcLabel.setText("PC");
+                pcLabel.setEnabled(true);
+                if (c == null) {
+                    Toast.makeText(this, "La PC todavía no está configurada (falta correr el instalador en la PC)", Toast.LENGTH_LONG).show();
+                    return;
+                }
+                showPcSheet(c, online);
+            });
+        }, "pc").start();
+    }
+
+    /** Ventana propia con el estilo de NEO: ícono que brilla según el estado y botones grandes. */
+    private void showPcSheet(final java.util.Map<String, String> c, final boolean online) {
+        final android.app.Dialog dlg = new android.app.Dialog(this);
+        dlg.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        final int state = online ? GREEN : 0xFF8B93A7;
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(dp(28), dp(30), dp(28), dp(14));
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { 0xFF1B2131, 0xFF10141C });
+        g.setCornerRadius(dp(30));
+        g.setStroke(dp(1), 0x1FFFFFFF);
+        box.setBackground(g);
+
+        // ícono con halo del color del estado
+        FrameLayout halo = new FrameLayout(this);
+        GradientDrawable hb = new GradientDrawable();
+        hb.setShape(GradientDrawable.OVAL);
+        hb.setColor((state & 0x00FFFFFF) | 0x1F000000);
+        hb.setStroke(dp(2), (state & 0x00FFFFFF) | 0x66000000);
+        halo.setBackground(hb);
+        ImageView ic = new ImageView(this);
+        ic.setImageDrawable(new Ico(Ico.PC, state));
+        halo.addView(ic, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+        box.addView(halo, lin(88, 88, 0, 0, 0, 0));
+
+        box.addView(tv("Mi PC", 26, WHITE, "sans-serif-medium"), lin(-2, -2, 0, 16, 0, 0));
+
+        LinearLayout pill = new LinearLayout(this);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(14), dp(6), dp(16), dp(6));
+        pill.setBackground(rect((state & 0x00FFFFFF) | 0x1A000000, 16));
+        View dot = new View(this);
+        GradientDrawable db = new GradientDrawable();
+        db.setShape(GradientDrawable.OVAL);
+        db.setColor(state);
+        dot.setBackground(db);
+        pill.addView(dot, lin(9, 9, 0, 0, 9, 0));
+        pill.addView(tv(online ? "Encendida" : "Apagada o dormida", 14, state, "sans-serif-medium"));
+        box.addView(pill, lin(-2, -2, 0, 10, 0, 0));
+        box.addView(tv(c.get("ip"), 12, FAINT, "sans-serif"), lin(-2, -2, 0, 8, 0, 22));
+
+        if (online) {
+            box.addView(pcAction(Ico.MOON, "Suspender", 0xFF2A3040, 0xFF1C212C, WHITE, () -> {
+                dlg.dismiss();
+                pcRun(c, "sleep", "Suspendiendo…");
+            }), lin(-1, 58, 0, 0, 0, 10));
+            final TextView[] offText = new TextView[1];
+            final boolean[] armed = { false };
+            View off = pcAction(Ico.POWER, "Apagar", 0xFFFF6B6B, 0xFFC0283A, WHITE, null);
+            offText[0] = (TextView) ((LinearLayout) off).getChildAt(1);
+            tap(off, () -> {
+                if (!armed[0]) { // primer toque: avisa; segundo toque: apaga
+                    armed[0] = true;
+                    offText[0].setText("Toca otra vez para apagar");
+                    off.postDelayed(() -> { armed[0] = false; offText[0].setText("Apagar"); }, 3500);
+                    return;
+                }
+                dlg.dismiss();
+                pcRun(c, "off", "Apagando…");
+            });
+            box.addView(off, lin(-1, 58, 0, 0, 0, 0));
+            TextView hint = tv("Al apagar, la PC espera 15 segundos antes de cerrarse", 12, FAINT, "sans-serif");
+            hint.setGravity(Gravity.CENTER);
+            box.addView(hint, lin(-1, -2, 0, 12, 0, 0));
+        } else {
+            box.addView(pcAction(Ico.POWER, "Prender", 0xFF3BE0F5, 0xFF12A9C4, 0xFF00131A, () -> {
+                dlg.dismiss();
+                pcRun(c, "on", "Prendiendo…");
+            }), lin(-1, 58, 0, 0, 0, 0));
+        }
+
+        TextView cancel = tv("Cancelar", 15, DIM, "sans-serif-medium");
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setPadding(dp(20), dp(14), dp(20), dp(10));
+        tap(cancel, dlg::dismiss);
+        box.addView(cancel, lin(-1, -2, 0, 6, 0, 0));
+
+        dlg.setContentView(box, new android.view.ViewGroup.LayoutParams(dp(380), -2));
+        dlg.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        dlg.getWindow().setDimAmount(0.65f);
+        dlg.show();
+    }
+
+    private View pcAction(int icon, String text, int c1, int c2, int fg, Runnable action) {
+        LinearLayout b = new LinearLayout(this);
+        b.setGravity(Gravity.CENTER);
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[] { c1, c2 });
+        bg.setCornerRadius(dp(18));
+        bg.setStroke(dp(1), 0x1FFFFFFF);
+        b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40FFFFFF), bg, null));
+        ImageView ic = new ImageView(this);
+        ic.setImageDrawable(new Ico(icon, fg));
+        b.addView(ic, lin(22, 22, 0, 0, 12, 0));
+        b.addView(tv(text, 17, fg, "sans-serif-medium"));
+        if (action != null) tap(b, action);
+        return b;
+    }
+
+    private void pcRun(final java.util.Map<String, String> c, final String what, String busy) {
+        pcLabel.setEnabled(false);
+        pcLabel.setText(busy);
+        new Thread(() -> {
+            String msg;
+            if (what.equals("on")) {
+                try { pcWake(c); msg = "Listo, prendiendo la PC"; } catch (Exception e) { msg = "No pude mandar la señal a la PC"; }
+            } else {
+                msg = pcViaTv(what);
+            }
+            final String m = msg;
+            ui.post(() -> {
+                pcLabel.setText("PC");
+                pcLabel.setEnabled(true);
+                Toast.makeText(this, m, Toast.LENGTH_LONG).show();
+            });
+        }, "pc").start();
+    }
+
+    /** Apagar/suspender a través de NEO: la orden va por ADB y la respuesta vuelve en pc_result.txt. */
+    private String pcViaTv(String what) {
+        if (!what.matches("off|sleep|cancel")) return "No entendí la orden";
+        try {
+            ensureConnected();
+            adb.exec("rm -f " + PC_RESULT + "; " + PC_ASK + what, 5000);
+            long end = System.currentTimeMillis() + 8000;
+            while (System.currentTimeMillis() < end) {
+                Thread.sleep(400);
+                String r = adb.exec("cat " + PC_RESULT + " 2>/dev/null", 3000);
+                if (r != null && !r.trim().isEmpty()) return r.trim();
+            }
+            return "La PC no respondió";
+        } catch (Exception e) {
+            fail();
+            return "No pude hablar con la TV (apagar pasa por la TV)";
+        }
+    }
+
+    /** Lee la copia sin clave de la TV (y la guarda: así prender la PC funciona aunque la TV no responda). */
+    private java.util.Map<String, String> pcConfig() {
+        SharedPreferences sp = getSharedPreferences("pc", MODE_PRIVATE);
+        // versiones anteriores guardaban aquí la clave de la PC: se borra
+        String old = sp.getString("cfg", null);
+        if (old != null && old.contains("key=")) sp.edit().remove("cfg").apply();
+        String raw = null;
+        try {
+            ensureConnected();
+            String o = adb.exec("cat " + PC_CFG + " 2>/dev/null", 5000);
+            if (o == null || !o.contains("mac=")) {
+                // NEO todavía no generó la copia pública: se le pide y se vuelve a mirar
+                adb.exec(PC_ASK + "import", 5000);
+                Thread.sleep(900);
+                o = adb.exec("cat " + PC_CFG + " 2>/dev/null", 5000);
+            }
+            if (o != null && o.contains("mac=") && !o.contains("key=")) {
+                raw = o;
+                sp.edit().putString("cfg", o).apply();
+            }
+        } catch (Exception e) {
+            fail();
+        }
+        if (raw == null) raw = sp.getString("cfg", null);
+        if (raw == null) return null;
+        java.util.Map<String, String> m = new java.util.HashMap<String, String>();
+        for (String line : raw.split("\n")) {
+            int i = line.indexOf('=');
+            if (i > 0) m.put(line.substring(0, i).trim(), line.substring(i + 1).trim());
+        }
+        String ip = m.get("ip"), mac = m.get("mac");
+        if (ip == null || !ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return null;
+        if (mac == null || mac.replaceAll("[^0-9A-Fa-f]", "").length() != 12) return null;
+        return m;
+    }
+
+    private static int pcPort(java.util.Map<String, String> c) {
+        try { return Integer.parseInt(c.get("port")); } catch (Exception e) { return 8687; }
+    }
+
+    private static boolean pcOnline(java.util.Map<String, String> c) {
+        try (java.net.Socket s = new java.net.Socket()) {
+            s.connect(new java.net.InetSocketAddress(c.get("ip"), pcPort(c)), 900);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    private static void pcWake(java.util.Map<String, String> c) throws IOException {
+        String hex = c.get("mac").replaceAll("[^0-9A-Fa-f]", "");
+        byte[] m = new byte[6];
+        for (int i = 0; i < 6; i++) m[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        byte[] p = new byte[102];
+        for (int i = 0; i < 6; i++) p[i] = (byte) 0xFF;
+        for (int i = 6; i < 102; i++) p[i] = m[(i - 6) % 6];
+        String ip = c.get("ip");
+        String subnet = ip.substring(0, ip.lastIndexOf('.')) + ".255";
+        try (DatagramSocket ds = new DatagramSocket()) {
+            ds.setBroadcast(true);
+            for (int r = 0; r < 3; r++) {
+                for (String host : new String[] { subnet, "255.255.255.255" }) {
+                    for (int port : new int[] { 9, 7 }) {
+                        ds.send(new DatagramPacket(p, p.length, java.net.InetAddress.getByName(host), port));
+                    }
+                }
+            }
+        }
     }
 
     /** Columna "Available" (KB) de una línea de df. */

@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable;
 final class Ico extends Drawable {
 
     static final int BACK = 0, HOME = 1, POWER = 2, VOL_UP = 3, VOL_DOWN = 4, MUTE = 5,
-            PLAY = 6, KEYBOARD = 7, GEAR = 8, SEARCH = 9, MIC = 10, CLEAN = 11;
+            PLAY = 6, KEYBOARD = 7, GEAR = 8, SEARCH = 9, MIC = 10, CLEAN = 11, PC = 12, MOON = 13;
 
     private final int type;
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -105,6 +105,23 @@ final class Ico extends Drawable {
                 c.drawLine(0.40f * s, 0.62f * s, 0.30f * s, 0.75f * s, p);
                 c.drawLine(0.52f * s, 0.70f * s, 0.42f * s, 0.83f * s, p);
                 break;
+            case PC: // monitor
+                p.setStrokeWidth(0.075f * s);
+                r.set(0.10f * s, 0.16f * s, 0.90f * s, 0.66f * s);
+                c.drawRoundRect(r, 0.06f * s, 0.06f * s, p);
+                c.drawLine(0.5f * s, 0.66f * s, 0.5f * s, 0.82f * s, p);
+                c.drawLine(0.32f * s, 0.84f * s, 0.68f * s, 0.84f * s, p);
+                break;
+            case MOON: { // luna (suspender)
+                p.setStrokeWidth(0.08f * s);
+                Path a = new Path();
+                a.addCircle(0.47f * s, 0.53f * s, 0.33f * s, Path.Direction.CW);
+                Path cut = new Path();
+                cut.addCircle(0.68f * s, 0.36f * s, 0.27f * s, Path.Direction.CW);
+                a.op(cut, Path.Op.DIFFERENCE);
+                c.drawPath(a, p);
+                break;
+            }
             case SEARCH:
                 c.drawCircle(0.42f * s, 0.42f * s, 0.24f * s, p);
                 c.drawLine(0.6f * s, 0.6f * s, 0.84f * s, 0.84f * s, p);

@@ -63,6 +63,8 @@ public class WebRemoteService extends Service {
     private static final String WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
     private static final String TOKEN = "tok:"; // prefs: "tok:<token>" -> último uso
     private static final String ACTION_FORGET = "com.gonzalo.neolauncher.FORGET_PHONES";
+    /** Órdenes para la PC desde ADB (el servicio exige el permiso DUMP: solo shell/sistema). */
+    private static final String ACTION_PC = "com.gonzalo.neolauncher.PC";
     private static final long TOKEN_TTL_MS = 90L * 24 * 3600 * 1000;
     private static final int MAX_PAIR_FAILS = 5, MAX_PHONES = 6;
     /** Ninguna otra página puede meter el control en un marco ni cargar cosas de fuera. */
@@ -120,6 +122,10 @@ public class WebRemoteService extends Service {
             for (Client c : clients) {
                 try { c.sock.close(); } catch (IOException ignored) { /* ya cerrado */ }
             }
+        }
+        if (i != null && ACTION_PC.equals(i.getAction())) {
+            final String what = i.getStringExtra("do") == null ? "" : i.getStringExtra("do");
+            new Thread(() -> pcFromShell(what), "pc-shell").start();
         }
         return START_STICKY;
     }
@@ -227,6 +233,12 @@ public class WebRemoteService extends Service {
                         dropAdb();
                         reply(out, 503, "text/plain", new byte[0]);
                     }
+                    break;
+                }
+                case "/pc": {
+                    if (!validToken(args.get("t"))) { reply(out, 403, "text/plain", new byte[0]); break; }
+                    String act = args.get("do") == null ? "" : args.get("do");
+                    reply(out, 200, "text/plain; charset=utf-8", pc(act).getBytes(StandardCharsets.UTF_8));
                     break;
                 }
                 case "/apps":
@@ -646,7 +658,155 @@ public class WebRemoteService extends Service {
             case "home": return keyTimes(3, 1, "Listo");
             case "back": return keyTimes(4, 1, "Listo");
             case "net": return netSummary();
+            case "pc_on": return pc("on");
+            case "pc_off": return pc("off");
+            case "pc_sleep": return pc("sleep");
             default: return "No entendí la orden";
+        }
+    }
+
+    // ---------- PC de la casa (Wake-on-LAN + agente «NEO PC» en Windows) ----------
+
+    /**
+     * pc.txt (en la carpeta externa de NEO, lo deja el instalador de NEO PC por ADB):
+     * mac=AA:BB:CC:DD:EE:FF / ip=192.168.x.y / port=8687 / key=clave del agente.
+     * Prender = Magic Packet a la red (la PC apagada no puede contestar nada más).
+     * Apagar/suspender = se le pide al agente de la PC, con su clave.
+     */
+    private String pc(String what) {
+        Map<String, String> c = pcConfig();
+        if (c == null) return "La PC todavía no está configurada en NEO";
+        boolean online = pcOnline(c);
+        switch (what) {
+            case "state": return online ? "on" : "off";
+            case "on":
+                if (online) return "La PC ya está encendida";
+                try { wakePc(c.get("mac"), c.get("ip")); } catch (IOException e) { return "No pude mandar la señal a la PC"; }
+                return "Listo, prendiendo la PC";
+            case "off":
+            case "sleep":
+            case "cancel": {
+                if (!online) return "La PC ya está apagada";
+                String r = pcAgent(c, what);
+                return r == null ? "La PC no respondió" : r;
+            }
+            default: return "No entendí la orden";
+        }
+    }
+
+    /**
+     * Órdenes que llegan por ADB (la tablet, el instalador de la PC):
+     * import = mover pc.txt al almacenamiento privado; forget = borrarlo;
+     * on/off/sleep/cancel/state = hacer eso y dejar la respuesta en pc_result.txt.
+     */
+    private void pcFromShell(String what) {
+        File ext = getExternalFilesDir(null);
+        if (what.equals("forget")) {
+            synchronized (this) { new File(getFilesDir(), "pc.txt").delete(); }
+            if (ext != null) new File(ext, "pc_public.txt").delete();
+            return;
+        }
+        if (what.equals("import")) { pcConfig(); return; }
+        if (!what.matches("on|off|sleep|cancel|state")) return;
+        String r = pc(what);
+        if (ext == null) return;
+        try {
+            Files.write(new File(ext, "pc_result.txt").toPath(), r.getBytes(StandardCharsets.UTF_8));
+        } catch (IOException ignored) { /* la tablet verá que no hubo respuesta */ }
+    }
+
+    /**
+     * La configuración con la clave vive en el almacenamiento privado de NEO (filesDir: ni ADB ni otras
+     * apps lo pueden leer). El instalador la deja en la carpeta externa; aquí se mueve y se borra la copia.
+     * A la carpeta externa solo va pc_public.txt (MAC, IP y puerto, sin clave) para la tablet.
+     */
+    private synchronized Map<String, String> pcConfig() {
+        try {
+            File priv = new File(getFilesDir(), "pc.txt");
+            File dir = getExternalFilesDir(null);
+            File drop = dir != null ? new File(dir, "pc.txt") : null;
+            if (drop != null && drop.exists()) {
+                byte[] b = Files.readAllBytes(drop.toPath());
+                if (new String(b, StandardCharsets.UTF_8).contains("key=")) Files.write(priv.toPath(), b);
+                drop.delete();
+            }
+            File f = priv;
+            if (!f.exists()) return null;
+            Map<String, String> m = new HashMap<String, String>();
+            for (String line : new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n")) {
+                int i = line.indexOf('=');
+                if (i > 0) m.put(line.substring(0, i).trim(), line.substring(i + 1).trim());
+            }
+            String ip = m.get("ip"), mac = m.get("mac");
+            if (ip == null || !ip.matches("\\d{1,3}(\\.\\d{1,3}){3}")) return null;
+            if (mac == null || mac.replaceAll("[^0-9A-Fa-f]", "").length() != 12) return null;
+            if (dir != null) {
+                // copia sin clave para la tablet (prender con Magic Packet y saber si la PC está prendida)
+                String pub = "mac=" + mac + "\nip=" + ip + "\nport=" + pcPort(m) + "\n";
+                File pf = new File(dir, "pc_public.txt");
+                if (!pf.exists() || !pub.equals(new String(Files.readAllBytes(pf.toPath()), StandardCharsets.UTF_8))) {
+                    Files.write(pf.toPath(), pub.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            return m;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static int pcPort(Map<String, String> c) {
+        try { return Integer.parseInt(c.get("port")); } catch (Exception e) { return 8687; }
+    }
+
+    private static boolean pcOnline(Map<String, String> c) {
+        try (Socket s = new Socket()) {
+            s.connect(new java.net.InetSocketAddress(c.get("ip"), pcPort(c)), 900);
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Magic Packet: 6 × 0xFF y la MAC 16 veces, a la red entera (puertos 9 y 7), 3 veces. */
+    private static void wakePc(String mac, String ip) throws IOException {
+        String hex = mac.replaceAll("[^0-9A-Fa-f]", "");
+        byte[] m = new byte[6];
+        for (int i = 0; i < 6; i++) m[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        byte[] p = new byte[102];
+        for (int i = 0; i < 6; i++) p[i] = (byte) 0xFF;
+        for (int i = 6; i < 102; i++) p[i] = m[(i - 6) % 6];
+        String subnet = ip.substring(0, ip.lastIndexOf('.')) + ".255";
+        try (java.net.DatagramSocket ds = new java.net.DatagramSocket()) {
+            ds.setBroadcast(true);
+            for (int r = 0; r < 3; r++) {
+                for (String host : new String[] { subnet, "255.255.255.255" }) {
+                    for (int port : new int[] { 9, 7 }) {
+                        ds.send(new java.net.DatagramPacket(p, p.length, java.net.InetAddress.getByName(host), port));
+                    }
+                }
+            }
+        }
+    }
+
+    /** GET al agente con un socket simple (Android no deja HTTP sin cifrar a HttpURLConnection). */
+    private static String pcAgent(Map<String, String> c, String what) {
+        try (Socket s = new Socket()) {
+            s.connect(new java.net.InetSocketAddress(c.get("ip"), pcPort(c)), 2500);
+            s.setSoTimeout(5000);
+            String key = java.net.URLEncoder.encode(c.get("key") == null ? "" : c.get("key"), "UTF-8");
+            s.getOutputStream().write(("GET /" + what + "?k=" + key + " HTTP/1.0\r\nHost: " + c.get("ip")
+                    + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+            ByteArrayOutputStream b = new ByteArrayOutputStream();
+            InputStream in = s.getInputStream();
+            byte[] buf = new byte[1024];
+            int n;
+            while ((n = in.read(buf)) > 0 && b.size() < 8192) b.write(buf, 0, n);
+            String r = new String(b.toByteArray(), StandardCharsets.UTF_8);
+            if (r.startsWith("HTTP/1.1 403") || r.startsWith("HTTP/1.0 403")) return "La PC no reconoce la clave de NEO";
+            int body = r.indexOf("\r\n\r\n");
+            return body >= 0 ? r.substring(body + 4).trim() : null;
+        } catch (IOException e) {
+            return null;
         }
     }
 

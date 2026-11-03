@@ -115,6 +115,29 @@
   .netbar span { font-size: 12px; color: var(--faint); }
   .netbar button { height: 38px; padding: 0 14px; border-radius: 12px; background: var(--accent); color: #04060A; font-weight: 700; font-size: 14px; flex: none; }
   .netbar button:disabled { opacity: .5; }
+  .pccard[hidden], .pccard [hidden] { display: none !important; }
+  .pccard { --st: #8B93A7; width: 100%; max-width: 360px; box-sizing: border-box; padding: 16px; border-radius: 22px;
+    background: linear-gradient(180deg, #1B2131, #10141C); box-shadow: inset 0 0 0 1px var(--line); }
+  .pccard.on { --st: var(--green); }
+  .pchead { display: flex; align-items: center; gap: 14px; }
+  .pcicon { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; flex: none; color: var(--st);
+    background: color-mix(in srgb, var(--st) 14%, transparent); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--st) 45%, transparent);
+    transition: color .3s, background .3s, box-shadow .3s; }
+  .pccard.on .pcicon { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--st) 45%, transparent), 0 0 22px color-mix(in srgb, var(--st) 30%, transparent); }
+  .pctitle { font-size: 18px; font-weight: 700; }
+  .pcstate { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--st); margin-top: 3px; font-weight: 600; }
+  .pcstate i { width: 8px; height: 8px; border-radius: 50%; background: var(--st); }
+  .pcbtns { display: flex; gap: 10px; margin-top: 14px; }
+  .pcb { flex: 1; height: 48px; border-radius: 15px; display: flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 15px; font-weight: 700; color: #00131A; background: linear-gradient(180deg, #3BE0F5, #12A9C4); transition: transform .12s, opacity .2s; }
+  .pcb svg { width: 19px; height: 19px; stroke-width: 2.3; }
+  .pcb:active { transform: scale(.96); }
+  .pcb:disabled { opacity: .5; }
+  .pcb.ghost { background: var(--btn1); color: var(--white); box-shadow: inset 0 0 0 1px var(--line); }
+  .pcb.off { background: linear-gradient(180deg, #FF6B6B, #C0283A); color: #fff; }
+  .pcb.armed { background: linear-gradient(180deg, #FF8A8A, #E0354A); box-shadow: 0 0 0 3px rgba(255,90,95,.3); }
+  .pcwhen { font-size: 12px; color: var(--faint); text-align: center; margin-top: 10px; }
+  .pcwhen:empty { display: none; }
   .nethint { color: var(--faint); font-size: 12px; line-height: 1.4; margin: 10px 4px 4px; }
   .nethint b { color: var(--amber); }
   .dev { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 4px; border-bottom: 1px solid var(--line); }
@@ -158,13 +181,86 @@
   .primary { height: 54px; border-radius: 16px; background: var(--accent); color: #04060A; font-weight: 700; font-size: 17px; }
   .secondary { height: 50px; border-radius: 16px; background: var(--card); color: var(--white); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line); }
   .err { color: var(--red) !important; min-height: 20px; }
+
+  /* ===== pulido visual (2026-11-02): solo apariencia ===== */
+  body {
+    background:
+      radial-gradient(120% 55% at 50% -12%, rgba(34,211,238,.13), transparent 62%),
+      radial-gradient(90% 40% at 100% 105%, rgba(99,102,241,.08), transparent 70%),
+      linear-gradient(180deg, #0C1018, #04060A);
+    background-color: var(--bg1);
+  }
+  header { padding: 16px 20px 12px; }
+  .brand h1 { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 700; }
+  .brand h1 .logo { width: 11px; height: 11px; border-radius: 2.5px; background: var(--accent); transform: rotate(45deg);
+    box-shadow: 0 0 14px rgba(34,211,238,.7); margin: 0 4px 0 3px; flex: none; }
+  .brand h1 b { letter-spacing: .28em; font-weight: 700; }
+  .brand h1 span { font-weight: 300; color: var(--dim); margin-left: -4px; }
+  .status { margin-top: 5px; padding-left: 1px; }
+  .power { width: 50px; height: 50px; transition: box-shadow .3s, background .3s, color .3s; }
+  .power.on { box-shadow: inset 0 0 0 1px rgba(52,211,153,.35), 0 0 22px rgba(52,211,153,.22); }
+
+  .tabs { margin: 2px 16px 14px; padding: 4px; border-radius: 16px; background: rgba(19,23,32,.75);
+    box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.25); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  .tabs button { height: 52px; border-radius: 12px; font-size: 10.5px; letter-spacing: .2px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .tabs button svg { width: 20px; height: 20px; stroke-width: 1.9; }
+  .tabs button.sel svg { color: var(--accent); }
+  .tabs .badge { top: 7px; right: calc(50% - 16px); }
+
+  /* control: filas con el mismo ancho y la misma altura */
+  #control { justify-content: center; gap: 20px; overflow-y: auto; }
+  #control .dpad { width: min(74vw, 300px, 36vh); flex: none; }
+  #control .row { max-width: 340px; justify-content: space-between; gap: 10px; }
+  #control .row > div:not(.vol) { display: flex; flex-direction: column; align-items: center; }
+  .chip { height: 54px; border-radius: 27px; flex: 1; font-size: 14px; }
+  .vol { height: 54px; border-radius: 27px; flex: 1.4; justify-content: space-between; }
+  .vol button { width: 54px; height: 54px; }
+  .vol span { flex: 1; text-align: center; }
+  .pccard { max-width: 340px; }
+  .tabs button.sel { background: linear-gradient(180deg, #2C3343, #1D222D); color: var(--white);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 0 0 1px rgba(34,211,238,.18), 0 4px 12px rgba(0,0,0,.35); }
+
+  .dpad { box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.06), 0 0 0 7px rgba(255,255,255,.025), 0 22px 50px rgba(0,0,0,.55); }
+  .dpad .arrow svg { width: 30px; height: 30px; stroke-width: 2.4; }
+  .dpad .ok { font-size: 18px; letter-spacing: .5px;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 1px rgba(34,211,238,.12), 0 8px 20px rgba(0,0,0,.45); }
+  .round, .chip, .vol { box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.06), 0 6px 16px rgba(0,0,0,.3); }
+  .round svg { width: 23px; height: 23px; }
+  .lbl { font-size: 11px; color: var(--dim); opacity: .7; margin-top: 6px; }
+
+  .pad { border-radius: 28px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.06); }
+
+  .app img, .app .ph { border-radius: 16px; box-shadow: inset 0 0 0 1px var(--line), 0 10px 22px rgba(0,0,0,.4); }
+  .app div { font-weight: 500; }
+
+  /* listas agrupadas, al estilo de Ajustes del iPhone */
+  #netList, #siriList, #optList { margin-top: 12px; padding: 0 14px; border-radius: 20px;
+    background: linear-gradient(180deg, #171C27, #11151D); box-shadow: inset 0 0 0 1px var(--line); }
+  #netList:empty, #siriList:empty, #optList:empty { display: none; }
+  #netList > :last-child, #siriList > :last-child, #optList > :last-child { border-bottom: 0; }
+  .dev, .cmd { padding: 13px 2px; }
+  .dev .st { width: 10px; height: 10px; }
+  .dev.on .st { box-shadow: 0 0 10px rgba(52,211,153,.6); }
+  .netbar, .howto { background: linear-gradient(180deg, #1B2131, #10141C); border-radius: 20px; }
+  .netbar button { border-radius: 13px; background: linear-gradient(180deg, #3BE0F5, #12A9C4); }
+  .cmd button { border-radius: 11px; }
+  .cmd button.copy { background: linear-gradient(180deg, #3BE0F5, #12A9C4); }
+  .optbtns button { border-radius: 14px; background: linear-gradient(180deg, #1B2131, #10141C); }
+
+  .type { margin: 10px 16px 10px; border-radius: 20px; background: rgba(19,23,32,.8);
+    box-shadow: inset 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.3); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+  .type button { border-radius: 14px; }
+  .primary { background: linear-gradient(180deg, #3BE0F5, #12A9C4); box-shadow: 0 8px 24px rgba(34,211,238,.25); }
+  #pair { background: radial-gradient(120% 55% at 50% -12%, rgba(34,211,238,.14), transparent 62%), linear-gradient(180deg, #0C1018, #04060A); }
+  #pair img { box-shadow: 0 12px 40px rgba(34,211,238,.25); }
 </style>
 </head>
 <body>
 
 <header>
   <div class="brand">
-    <h1>NEO Remote</h1>
+    <h1><i class="logo"></i><b>NEO</b><span>Remote</span></h1>
     <div class="status"><span class="dot" id="dot"></span><span id="statusText">Conectando…</span></div>
   </div>
   <button class="power" id="power" aria-label="Encender o apagar la TV">
@@ -173,12 +269,12 @@
 </header>
 
 <nav class="tabs" role="tablist">
-  <button data-tab="control" class="sel">Control</button>
-  <button data-tab="pointer">Puntero</button>
-  <button data-tab="apps">Apps</button>
-  <button data-tab="net">Red<i class="badge" id="netBadge"></i></button>
-  <button data-tab="siri">Siri</button>
-  <button data-tab="opt">Limpiar</button>
+  <button data-tab="control" class="sel"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.2"/></svg>Control</button>
+  <button data-tab="pointer"><svg viewBox="0 0 24 24"><path d="M6 3l12 9-5.5 1.2L15 19l-2.6 1.2-2.5-5.8L6 18z"/></svg>Puntero</button>
+  <button data-tab="apps"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.6"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.6"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6"/></svg>Apps</button>
+  <button data-tab="net"><svg viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.5 12.5a9.5 9.5 0 0 1 13 0"/><path d="M8.8 16a5 5 0 0 1 6.4 0"/><circle cx="12" cy="19.2" r=".6"/></svg>Red<i class="badge" id="netBadge"></i></button>
+  <button data-tab="siri"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Siri</button>
+  <button data-tab="opt"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>Limpiar</button>
 </nav>
 
 <main>
@@ -206,6 +302,21 @@
         <button data-k="24" data-repeat aria-label="Subir volumen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
       </div>
       <button class="chip" data-k="90">10 s  »</button>
+    </div>
+
+    <div class="pccard" id="pcBar" hidden>
+      <div class="pchead">
+        <div class="pcicon"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8"/></svg></div>
+        <div class="pcinfo">
+          <div class="pctitle">Mi PC</div>
+          <div class="pcstate"><i></i><span id="pcSum">Revisando…</span></div>
+        </div>
+      </div>
+      <div class="pcbtns">
+        <button id="pcSleep" class="pcb ghost" hidden><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>Suspender</button>
+        <button id="pcGo" class="pcb"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg><span>…</span></button>
+      </div>
+      <div class="pcwhen" id="pcWhen"></div>
     </div>
   </section>
 
@@ -498,7 +609,71 @@
     ['Baja el volumen', 'do=vol_down&n=5'],
     ['Silencia la tele', 'do=mute'],
     ['Quién está en mi wifi', 'do=net'],
+    ['Prende la PC', 'do=pc_on'],
+    ['Apaga la PC', 'do=pc_off'],
+    ['Suspende la PC', 'do=pc_sleep'],
   ];
+
+  // ---------- PC de la casa ----------
+  let pcState = null, pcBusy = false;
+  // con límite de tiempo: si la TV se cae a mitad de camino, no se queda esperando para siempre
+  async function pcCall(q, ms) {
+    const ac = new AbortController();
+    const t = setTimeout(() => ac.abort(), ms || 12000);
+    try {
+      const r = await fetch(`/pc?t=${token}&do=${q}`, { signal: ac.signal, cache: 'no-store' });
+      if (!r.ok) throw new Error(r.status);
+      return (await r.text()).trim();
+    } finally { clearTimeout(t); }
+  }
+  let pcArmed = null;
+  function showPc() {
+    const on = pcState === 'on';
+    $('pcBar').classList.toggle('on', on);
+    $('pcSum').textContent = on ? 'Encendida' : 'Apagada o dormida';
+    $('pcGo').querySelector('span').textContent = on ? 'Apagar' : 'Prender';
+    $('pcGo').className = 'pcb' + (on ? ' off' : '');
+    $('pcSleep').hidden = !on;
+  }
+  async function pcRefresh() {
+    if (!token || pcBusy || document.hidden || !$('control').classList.contains('sel')) return;
+    try {
+      const s = await pcCall('state', 6000);
+      if (s !== 'on' && s !== 'off') { $('pcBar').hidden = true; return; } // sin configurar
+      $('pcBar').hidden = false;
+      pcState = s; if (!pcArmed) showPc();
+    } catch (e) {}
+  }
+  async function pcRun(q, label) {
+    pcBusy = true;
+    $('pcGo').disabled = $('pcSleep').disabled = true;
+    $('pcWhen').textContent = label;
+    try { $('pcWhen').textContent = await pcCall(q); }
+    catch (e) { $('pcWhen').textContent = 'No llegó a la PC: la TV no respondió. Prueba otra vez.'; }
+    $('pcGo').disabled = $('pcSleep').disabled = false;
+    // la PC tarda en apagarse o prender: se vuelve a mirar el estado después
+    setTimeout(() => { pcBusy = false; pcRefresh(); }, q === 'on' ? 25000 : 20000);
+  }
+  $('pcGo').onclick = () => {
+    if (pcBusy) return;
+    if (pcState !== 'on') { pcRun('on', 'Prendiendo…'); return; }
+    // primer toque: avisa; segundo toque (antes de 3,5 s): apaga
+    if (!pcArmed) {
+      $('pcGo').classList.add('armed');
+      $('pcGo').querySelector('span').textContent = 'Toca otra vez';
+      $('pcWhen').textContent = 'Se cierra todo lo que esté abierto en la PC';
+      pcArmed = setTimeout(() => { pcArmed = null; $('pcWhen').textContent = ''; showPc(); }, 3500);
+      return;
+    }
+    clearTimeout(pcArmed); pcArmed = null;
+    showPc();
+    pcRun('off', 'Mandando la orden a la PC…');
+  };
+  $('pcSleep').onclick = () => { if (!pcBusy) pcRun('sleep', 'Suspendiendo…'); };
+  setInterval(pcRefresh, 10000);
+  setTimeout(pcRefresh, 800);
+  document.addEventListener('visibilitychange', pcRefresh);
+  document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => setTimeout(pcRefresh, 50)));
   let siriToken = null;
   try { siriToken = localStorage.getItem('neo_siri'); } catch (e) {}
 
