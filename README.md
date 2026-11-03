@@ -18,6 +18,7 @@ Abrir apps como YouTube o Netflix casi no cambió (5-10 %). Lo que más se nota 
 | [`optimizer/`](optimizer) | El optimizador. Corre dentro de la TV y todo lo que hace se puede deshacer |
 | [`android/NeoRemote`](android/NeoRemote) | App para el celular o tablet Android: control remoto (puntero, voz, teclado) + **Optimizar TV** |
 | [`android/NeoLauncher`](android/NeoLauncher) | NEO, pantalla de inicio para la TV + control web para iPhone (con pestaña **Limpiar**) |
+| [`pc/`](pc) | NEO PC: prender, apagar y suspender tu PC con Windows desde la TV, la tablet o el iPhone |
 | [`ios/`](ios) | App de iPhone empezada, sin probar (necesita una Mac) |
 
 ## Qué hace el optimizador
@@ -94,6 +95,18 @@ adb shell sh /data/local/tmp/optimizar.sh lista
 adb shell sh /data/local/tmp/optimizar.sh aplicar      # las recomendadas
 adb shell sh /data/local/tmp/optimizar.sh revertir
 ```
+
+## Control de la PC (Windows)
+
+NEO puede **prender** la PC (Wake-on-LAN: la TV o la tablet mandan un Magic Packet) y **apagarla o suspenderla** (con un pequeño agente que corre en la PC). Aparece en la tarjeta **Mi PC** del control web, en la tablet y en Siri (`do=pc_on`, `pc_off`, `pc_sleep`).
+
+1. En la PC instala Android Platform Tools (`winget install Google.PlatformTools`) y conéctate una vez a la TV con `adb connect IP_DE_LA_TV:5555` (en la TV elige «Permitir siempre»).
+2. Doble clic en `pc\Instalar control de la PC.bat` y acepta el permiso de administrador. La primera vez pide la IP de la TV.
+3. El instalador copia los scripts a `C:\ProgramData\NeoPC`, crea una cuenta local **NeoPC** sin permisos de administrador (solo puede apagar/suspender y no puede iniciar sesión), abre el puerto 8687 solo para la red local, crea la tarea **NEO PC** al iniciar Windows y le pasa a la TV la MAC, la IP y una clave aleatoria. NEO guarda la clave en su almacenamiento privado; la tablet recibe una copia sin clave.
+
+**Para que prenda estando apagada:** la PC tiene que estar conectada por cable de red, y en el BIOS hay que desactivar **ErP** y activar **Power On By PCI-E** (o «Wake on LAN», según la placa). En Windows, en las propiedades de la tarjeta de red, deja activado **Activar con Magic Packet** y desactiva **Activar al coincidir el patrón**; si no, la PC se despierta sola al rato de suspenderla.
+
+**Para quitarlo:** como administrador, `powershell -ExecutionPolicy Bypass -File C:\ProgramData\NeoPC\desinstalar.ps1`.
 
 ## Compilar las apps
 

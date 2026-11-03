@@ -6,3 +6,7 @@ build/
 # se generan al compilar
 android/*/assets/neokeys.dex
 android/*/assets/optimizar.sh
+# NEO PC: datos de cada instalación (nunca al repo)
+pc/clave.txt
+pc/tv.txt
+pc/logs/
