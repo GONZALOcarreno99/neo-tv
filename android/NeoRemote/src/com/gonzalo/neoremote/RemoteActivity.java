@@ -1030,7 +1030,8 @@ public class RemoteActivity extends Activity {
         try {
             ensureConnected();
             ensurePointer();
-            keys.write(String.format(java.util.Locale.US, "p %.1f %.1f\n", dx, dy));
+            // con la hora: la TV reparte los movimientos que el Wi-Fi entrega a saltos
+            keys.write(String.format(java.util.Locale.US, "p %.1f %.1f %d\n", dx, dy, android.os.SystemClock.uptimeMillis()));
         } catch (Exception e) {
             fail();
         }

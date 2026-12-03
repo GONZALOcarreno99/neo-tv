@@ -86,6 +86,8 @@ public final class KeyServer {
                     pointer();
                 } else if (line.startsWith("p ")) {
                     String[] p = line.split(" ");
+                    // 4º campo opcional: hora del celular en ms, para que la flecha reparta los saltos del Wi-Fi
+                    stamp = p.length > 3 && p[3].matches("[0-9]{1,15}") ? p[3] : null;
                     move(Float.parseFloat(p[1]), Float.parseFloat(p[2]));
                 } else if (line.equals("c")) {
                     overlay("c");
@@ -166,8 +168,11 @@ public final class KeyServer {
      * La flecha recibe todas las posiciones; a la app se le avisa como mucho cada 40 ms, porque
      * en esta TV procesar cada hover le quita cuadros a la flecha.
      */
+    private static volatile String stamp;
+
     private static void pointer() throws Exception {
-        overlay((int) px + " " + (int) py);
+        String st = stamp;
+        overlay((int) px + " " + (int) py + (st != null ? " " + st : ""));
         long t = SystemClock.uptimeMillis();
         if (t - lastHover < 40) {
             hoverPending = true;

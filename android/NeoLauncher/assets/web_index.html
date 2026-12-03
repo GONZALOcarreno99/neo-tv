@@ -588,7 +588,7 @@
 
     function flush() {
       queued = false;
-      if (pendX || pendY) send(`p ${pendX.toFixed(1)} ${pendY.toFixed(1)}`);
+      if (pendX || pendY) send(`p ${pendX.toFixed(1)} ${pendY.toFixed(1)} ${Math.round(performance.now())}`);
       pendX = pendY = 0;
     }
     function avg(touches, key) { let s = 0; for (const t of touches) s += t[key]; return s / touches.length; }
