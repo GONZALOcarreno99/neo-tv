@@ -124,6 +124,7 @@ public class WebRemoteService extends Service {
         new Thread(this::serve, "web-server").start();
         new Thread(this::statusLoop, "web-status").start();
         new Thread(this::netLoop, "net-watch").start();
+        new Thread(this::updateLoop, "update").start();
     }
 
     @Override
@@ -1108,6 +1109,42 @@ public class WebRemoteService extends Service {
         lock.lock();
         try { ensureAdb(); } finally { lock.unlock(); }
         return adb.exec(cmd, timeoutMs);
+    }
+
+    // ---------- actualizaciones automáticas ----------
+
+    private Updater.Update pendingUpdate;
+
+    /**
+     * Cada 12 h mira las Releases de GitHub. Si hay una versión nueva, NEO se instala a sí misma con su
+     * ADB, sin preguntar, pero solo cuando la TV está en reposo o se está usando otra app (no interrumpe NEO).
+     */
+    private void updateLoop() {
+        try { Thread.sleep(90000); } catch (InterruptedException e) { return; }
+        while (running) {
+            try {
+                Updater.Update u = Updater.check(this, false);
+                if (u != null) {
+                    pendingUpdate = u;
+                    android.util.Log.i("NeoWeb", "versión nueva descargada: " + u.version);
+                }
+                if (pendingUpdate != null) installWhenIdle(pendingUpdate);
+            } catch (Exception e) {
+                android.util.Log.w("NeoWeb", "no se pudo revisar actualizaciones: " + e);
+            }
+            try { Thread.sleep(10 * 60000); } catch (InterruptedException e) { return; }
+        }
+    }
+
+    private void installWhenIdle(Updater.Update u) throws Exception {
+        if (!u.apk.exists()) { pendingUpdate = null; return; }
+        boolean awake = awakeNow();
+        String top = exec("dumpsys activity activities | grep -m1 mResumedActivity");
+        if (awake && (top.isEmpty() || top.contains(getPackageName()))) return; // alguien está usando NEO: después
+        android.util.Log.i("NeoWeb", "instalando versión " + u.version);
+        // NEO se cierra al final de la instalación; Android la vuelve a abrir (pantalla de inicio + UpdatedReceiver)
+        execOrThrow("cp '" + u.apk.getAbsolutePath() + "' /data/local/tmp/neo-update.apk && "
+                + "pm install -r /data/local/tmp/neo-update.apk; rm -f /data/local/tmp/neo-update.apk", 180000);
     }
 
     // ---------- ¿quién está en mi Wi-Fi? ----------

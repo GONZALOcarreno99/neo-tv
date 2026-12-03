@@ -94,6 +94,16 @@ En iPhone no hay app todavía: se usa el control web de NEO, que corre en la pro
 
 Consejo: en Safari toca Compartir › **Agregar a pantalla de inicio** y queda como una app.
 
+## Actualizaciones
+
+Desde la versión 1.4 todo se actualiza desde las Releases de este repo:
+
+- **TV (NEO):** revisa cada 12 horas y se instala sola, sin preguntar, cuando la TV está en reposo o se está usando otra app.
+- **iPhone:** no hay nada que actualizar: la página la entrega NEO desde la TV.
+- **Celular o tablet Android (NeoRemote):** al abrirla avisa si hay versión nueva y se instala con un toque (Android pide confirmar la primera vez). También en ⚙ › **Buscar actualizaciones**.
+
+Android solo acepta la actualización si viene firmada con la misma llave que la versión instalada.
+
 ## Opción 3 · PC (Windows, Mac o Linux)
 
 Necesitas `adb` ([Platform Tools](https://developer.android.com/tools/releases/platform-tools)).

@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.gonzalo.neolauncher"
-    android:versionCode="8"
-    android:versionName="4.3.1">
+    android:versionCode="10"
+    android:versionName="4.4">
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- flecha del puntero de NEO Remote -->
@@ -49,6 +49,14 @@
             android:name=".WebRemoteService"
             android:exported="true"
             android:permission="android.permission.DUMP" />
+        <!-- Tras actualizarse sola, vuelve a arrancar el control web -->
+        <receiver
+            android:name=".UpdatedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- NEO clásico (NEXUS, MÓDULOS...), se abre desde las opciones -->
         <activity
             android:name=".MainActivity"

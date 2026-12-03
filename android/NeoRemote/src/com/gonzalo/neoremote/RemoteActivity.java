@@ -142,6 +142,7 @@ public class RemoteActivity extends Activity {
         wifiLock.acquire();
         poll.removeCallbacks(pollTask);
         poll.post(pollTask);
+        checkUpdate(false);
         if (host().isEmpty() && !scanning) scan();
     }
 
@@ -1502,6 +1503,7 @@ public class RemoteActivity extends Activity {
                 .create();
         box.addView(chipBtn("Vincular con código", false, () -> { dlg.dismiss(); showPair(); }), lin(-1, 48, 0, 16, 0, 4));
         box.addView(chipBtn("Optimizar TV", true, () -> { dlg.dismiss(); optimize(); }), lin(-1, 48, 0, 8, 0, 4));
+        box.addView(chipBtn("Buscar actualizaciones", false, () -> { dlg.dismiss(); checkUpdate(true); }), lin(-1, 48, 0, 8, 0, 4));
         dlg.show();
     }
 
@@ -1532,6 +1534,43 @@ public class RemoteActivity extends Activity {
                 }
             });
         }, "scan").start();
+    }
+
+    // ---------- actualizaciones ----------
+
+    private volatile boolean checkingUpdate;
+
+    /** Al abrir la app (como mucho cada 6 h) mira si hay versión nueva en GitHub y ofrece instalarla. */
+    private void checkUpdate(final boolean force) {
+        if (checkingUpdate) return;
+        checkingUpdate = true;
+        new Thread(() -> {
+            try {
+                final Updater.Update u = Updater.check(this, force);
+                if (u != null) ui.post(() -> offerUpdate(u));
+                else if (force) ui.post(() -> Toast.makeText(this, "Ya tienes la última versión", Toast.LENGTH_SHORT).show());
+            } catch (Exception e) {
+                if (force) ui.post(() -> Toast.makeText(this, "No se pudo revisar: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            } finally {
+                checkingUpdate = false;
+            }
+        }, "update").start();
+    }
+
+    private void offerUpdate(final Updater.Update u) {
+        if (isFinishing() || !resumed) return;
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Nueva versión " + u.version)
+                .setMessage("Hay una versión nueva de NEO Remote. Se instala en unos segundos y la app se cierra; ábrela de nuevo después.")
+                .setPositiveButton("Actualizar", (d, w) -> new Thread(() -> {
+                    try {
+                        Updater.install(this, u.apk);
+                    } catch (Exception e) {
+                        ui.post(() -> Toast.makeText(this, "No se pudo actualizar: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                    }
+                }, "install").start())
+                .setNegativeButton("Después", null)
+                .show();
     }
 
     /** Pasos para dejar lista la TV: casi siempre falta activar «Depuración por red». */
