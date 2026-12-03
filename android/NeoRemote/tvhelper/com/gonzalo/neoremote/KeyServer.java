@@ -110,6 +110,19 @@ public final class KeyServer {
      * va como evento de texto ACTION_MULTIPLE, que los campos de texto de Android insertan tal cual.
      */
     private static void type(KeyCharacterMap kcm, String text) throws Exception {
+        // tildes, ñ, emojis...: no tienen tecla. Los teclados (Gboard incluido) descartan el truco de
+        // ACTION_MULTIPLE, así que se copian al portapapeles y se pegan.
+        boolean plain = true;
+        for (char ch : text.toCharArray()) if (kcm.getEvents(new char[] { ch }) == null) { plain = false; break; }
+        if (!plain) {
+            try {
+                paste(text);
+                return;
+            } catch (Exception e) {
+                System.out.println("err pegar " + e);
+                System.out.flush();
+            }
+        }
         for (char ch : text.toCharArray()) {
             KeyEvent[] events = kcm.getEvents(new char[] { ch });
             if (events != null) {
@@ -119,6 +132,29 @@ public final class KeyServer {
                         KeyCharacterMap.VIRTUAL_KEYBOARD, 0));
             }
         }
+    }
+
+    /** Pone el texto en el portapapeles de la TV (como el usuario shell) y pulsa PEGAR. */
+    private static void paste(String text) throws Exception {
+        Object binder = Class.forName("android.os.ServiceManager").getMethod("getService", String.class).invoke(null, "clipboard");
+        Object cb = Class.forName("android.content.IClipboard$Stub").getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+        android.content.ClipData clip = android.content.ClipData.newPlainText("neo", text);
+        Method set = null;
+        for (Method m : cb.getClass().getMethods()) if (m.getName().equals("setPrimaryClip")) { set = m; break; }
+        if (set == null) throw new Exception("sin setPrimaryClip");
+        // la firma cambia según la versión: (clip, paquete, [atribución], usuario, [dispositivo])
+        Class<?>[] types = set.getParameterTypes();
+        Object[] args = new Object[types.length];
+        boolean pkgDone = false;
+        for (int i = 0; i < types.length; i++) {
+            if (types[i] == android.content.ClipData.class) args[i] = clip;
+            else if (types[i] == String.class) { args[i] = pkgDone ? null : "com.android.shell"; pkgDone = true; }
+            else if (types[i] == int.class) args[i] = 0;
+            else args[i] = null;
+        }
+        set.invoke(cb, args);
+        Thread.sleep(60);
+        key(KeyEvent.KEYCODE_PASTE, false);
     }
 
     private static void send(InputEvent e) throws Exception {
