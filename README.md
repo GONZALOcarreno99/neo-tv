@@ -47,7 +47,7 @@ Nunca toca la Play Store, los servicios de Google, los ajustes, el Wi-Fi, el Blu
 ## Antes de empezar (una sola vez)
 
 1. En la TV: **Ajustes › Sistema › Acerca de** y pulsa **Compilación** 7 veces. Aparece "Ahora eres desarrollador".
-2. **Ajustes › Sistema › Opciones de desarrollador** y activa **Depuración USB** y **Depuración por red** (en algunas marcas se llama "ADB por red"). Si tu TV no tiene «Depuración por red» pero sí **«Depuración inalámbrica»** (la que pide un código de vinculación), mira [Depuración inalámbrica](#depuración-inalámbrica-google-tv-android-12).
+2. **Ajustes › Sistema › Opciones de desarrollador** y activa **Depuración USB** y **Depuración por red** (en algunas marcas se llama "ADB por red"). Si tu TV no tiene «Depuración por red» pero sí **«Depuración inalámbrica»** (la que pide un código de vinculación), mira [Depuración inalámbrica](#depuración-inalámbrica-google-tv-android-11).
 3. Anota la IP de la TV: **Ajustes › Red e Internet ›** tu Wi-Fi.
 4. La primera vez que te conectes, la TV muestra un aviso: marca **Permitir siempre** y acepta.
 
@@ -56,16 +56,16 @@ Nunca toca la Play Store, los servicios de Google, los ajustes, el Wi-Fi, el Blu
 | Lo que ves | Qué pasa | Qué hacer |
 |---|---|---|
 | La app dice **«No encontré la TV»** | La TV no tiene abierta la depuración por red, o están en Wi-Fi distintos | Activa **Depuración por red** (pasos de arriba). TV y celular en el **mismo Wi-Fi**: no la red de invitados. Apaga la VPN del celular. Si sigue igual: ⚙ › escribe la IP de la TV a mano |
-| En la TV no aparece **«Depuración por red»**, solo **«Depuración inalámbrica»** (pide un código de vinculación) | Pasa en varias Google TV y TVs con Android 12 o más nuevo | Vincula con el código: mira [Depuración inalámbrica](#depuración-inalámbrica-google-tv-android-12) |
+| En la TV no aparece **«Depuración por red»**, solo **«Depuración inalámbrica»** (pide un código de vinculación) | Pasa en varias Google TV y TVs con Android 11 o más nuevo | Vincula con el código: mira [Depuración inalámbrica](#depuración-inalámbrica-google-tv-android-11) |
 | Apareció un aviso en la TV y se fue | Era **«¿Permitir depuración?»** y se cerró solo | Vuelve a tocar un botón y, en la TV, marca **Permitir siempre** y toca **Aceptar** con el control de la TV |
 | En el iPhone: **«Reconectando…»** o los botones no hacen nada | La versión 1.0 se trababa si la TV todavía no había dado el permiso | Instala la versión 1.1 o más nueva. Ahora la página dice arriba, en amarillo, qué falta hacer en la TV |
 | La página `http://IP:8686` no abre | NEO no está corriendo | Abre NEO una vez en la TV. La IP es la de la TV (**Ajustes › Red**), no la del celular |
 | El código de 6 cifras desaparece muy rápido | La TV no deja a NEO dibujar encima de otras apps | Desde la 1.1 el código se repite en pantalla mientras sirve (1 minuto) |
 | Funcionaba y, después de apagar la TV, dejó de conectar | Algunas marcas apagan la depuración por red al reiniciar | Vuelve a activarla en Opciones de desarrollador |
 
-## Depuración inalámbrica (Google TV, Android 12+)
+## Depuración inalámbrica (Google TV, Android 11+)
 
-Algunas TVs no tienen «Depuración por red»: solo **«Depuración inalámbrica»**, que se vincula con un código de 6 cifras. Desde la versión 1.2, NEO lo soporta:
+Algunas TVs no tienen «Depuración por red»: solo **«Depuración inalámbrica»**, que se vincula con un código de 6 cifras. Desde la versión 1.3 funciona también en Android 11:
 
 1. En la TV: **Opciones de desarrollador › Depuración inalámbrica**, actívala y entra. Elige **Vincular dispositivo con código de vinculación** y deja esa ventana abierta.
 2. **Celular Android:** NeoRemote › ⚙ › **Vincular con código**. Escribe el código (la TV se busca sola; si no aparece, escribe también la IP y el puerto que salen debajo del código).
@@ -73,7 +73,7 @@ Algunas TVs no tienen «Depuración por red»: solo **«Depuración inalámbrica
 
 Se vincula una sola vez. Si la TV se reinicia, el puerto cambia y NEO lo vuelve a encontrar solo, mientras la depuración inalámbrica siga activada.
 
-Requisitos: el equipo que se vincula necesita **Android 12 o más nuevo** (el celular en la opción 2, la TV en la opción 3). En Android 11, Android no deja que las apps hagan este paso: usa una PC una vez con `adb pair IP:PUERTO`, `adb connect IP:PUERTO` y `adb tcpip 5555` (queda abierto hasta que se reinicie la TV).
+Funciona en Android 11 o más nuevo, tanto en el celular como en la TV. Si la depuración inalámbrica se apaga (algunas TVs la apagan al cambiar de Wi-Fi), vuelve a activarla: no hace falta vincular de nuevo.
 
 ## Opción 1 · Celular Android
 

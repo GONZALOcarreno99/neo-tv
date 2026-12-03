@@ -62,7 +62,25 @@ final class AdbTls {
         Socket raw = new Socket();
         raw.connect(new InetSocketAddress(host, port), 5000);
         raw.setSoTimeout(15000);
-        SSLSocket s;
+        if (ownTls || !platformExporter()) {
+            // Android 11: TLS 1.3 propio, porque la API del material exportado está bloqueada para apps
+            final Tls13 t;
+            try {
+                t = Tls13.connect(raw, kp, certificate(kp).getEncoded());
+            } catch (Exception e) {
+                try { raw.close(); } catch (IOException ignored) { /* ya cerrado */ }
+                throw new IOException("No se pudo abrir la conexión segura con la TV. ¿Es el puerto de «Vincular»?", e);
+            }
+            try {
+                return exchange(t.export(LABEL, 64), code, myKey, new Chan() {
+                    @Override public void write(byte[] b) throws IOException { t.write(b); }
+                    @Override public void readFully(byte[] b) throws IOException { t.readFully(b); }
+                });
+            } finally {
+                t.close();
+            }
+        }
+        final SSLSocket s;
         try {
             s = wrap(raw, host, port, kp);
         } catch (Exception e) {
@@ -70,58 +88,92 @@ final class AdbTls {
             throw new IOException("No se pudo abrir la conexión segura con la TV. ¿Es el puerto de «Vincular»?", e);
         }
         try {
-            byte[] ekm = exportKeyingMaterial(s);
-            byte[] codeBytes = code.trim().getBytes(StandardCharsets.US_ASCII);
-            byte[] pw = new byte[codeBytes.length + ekm.length];
-            System.arraycopy(codeBytes, 0, pw, 0, codeBytes.length);
-            System.arraycopy(ekm, 0, pw, codeBytes.length, ekm.length);
-            Spake2 sp = new Spake2(true, CLIENT, SERVER, pw, new SecureRandom());
-
-            OutputStream out = s.getOutputStream();
-            DataInputStream in = new DataInputStream(s.getInputStream());
-            writePacket(out, 0, sp.msg);
-            byte[] theirMsg = readPacket(in, 0);
-            byte[] key = hkdf(sp.process(theirMsg), "adb pairing_auth aes-128-gcm key", 16);
-
-            byte[] info = new byte[PEER_INFO];
-            info[0] = 0; // ADB_RSA_PUB_KEY
-            System.arraycopy(myKey, 0, info, 1, Math.min(myKey.length, PEER_INFO - 1));
-            writePacket(out, 1, gcm(key, Cipher.ENCRYPT_MODE, 0, info));
-            byte[] enc;
-            try {
-                enc = readPacket(in, 1);
-            } catch (IOException e) {
-                throw new IOException("Código incorrecto o vencido", e);
-            }
-            byte[] theirs;
-            try {
-                theirs = gcm(key, Cipher.DECRYPT_MODE, 0, enc);
-            } catch (Exception e) {
-                throw new IOException("Código incorrecto o vencido", e);
-            }
-            int end = 1;
-            while (end < theirs.length && theirs[end] != 0) end++;
-            return new String(theirs, 1, end - 1, StandardCharsets.UTF_8);
+            final OutputStream out = s.getOutputStream();
+            final DataInputStream in = new DataInputStream(s.getInputStream());
+            return exchange(exportKeyingMaterial(s), code, myKey, new Chan() {
+                @Override public void write(byte[] b) throws IOException { out.write(b); out.flush(); }
+                @Override public void readFully(byte[] b) throws IOException { in.readFully(b); }
+            });
         } finally {
             try { s.close(); } catch (IOException ignored) { /* ya cerrado */ }
         }
     }
 
-    // ---------- marco de pairing_connection ----------
+    /** Para probar en la PC el camino de Android 11. */
+    static boolean ownTls;
 
-    private static void writePacket(OutputStream out, int type, byte[] payload) throws IOException {
-        ByteBuffer b = ByteBuffer.allocate(6 + payload.length); // big endian
-        b.put((byte) 1).put((byte) type).putInt(payload.length).put(payload);
-        out.write(b.array());
-        out.flush();
+    private static final byte[] LABEL = "adb-label\0".getBytes(StandardCharsets.US_ASCII);
+
+    private interface Chan {
+        void write(byte[] b) throws IOException;
+        void readFully(byte[] b) throws IOException;
     }
 
-    private static byte[] readPacket(DataInputStream in, int wantType) throws IOException {
-        int version = in.readUnsignedByte(), type = in.readUnsignedByte(), len = in.readInt();
+    private static boolean platformExporter() {
+        try {
+            Class.forName("android.net.ssl.SSLSockets").getMethod("exportKeyingMaterial",
+                    SSLSocket.class, String.class, byte[].class, int.class);
+            return true;
+        } catch (Exception e) {
+            try {
+                Class.forName("org.conscrypt.Conscrypt"); // pruebas en la PC
+                return true;
+            } catch (Exception e2) {
+                return false;
+            }
+        }
+    }
+
+    /** SPAKE2 + intercambio cifrado de llaves (pairing_connection.cpp). */
+    private static String exchange(byte[] ekm, String code, byte[] myKey, Chan ch) throws Exception {
+        byte[] codeBytes = code.trim().getBytes(StandardCharsets.US_ASCII);
+        byte[] pw = new byte[codeBytes.length + ekm.length];
+        System.arraycopy(codeBytes, 0, pw, 0, codeBytes.length);
+        System.arraycopy(ekm, 0, pw, codeBytes.length, ekm.length);
+        Spake2 sp = new Spake2(true, CLIENT, SERVER, pw, new SecureRandom());
+
+        writePacket(ch, 0, sp.msg);
+        byte[] theirMsg = readPacket(ch, 0);
+        byte[] key = hkdf(sp.process(theirMsg), "adb pairing_auth aes-128-gcm key", 16);
+
+        byte[] info = new byte[PEER_INFO];
+        info[0] = 0; // ADB_RSA_PUB_KEY
+        System.arraycopy(myKey, 0, info, 1, Math.min(myKey.length, PEER_INFO - 1));
+        writePacket(ch, 1, gcm(key, Cipher.ENCRYPT_MODE, 0, info));
+        byte[] enc;
+        try {
+            enc = readPacket(ch, 1);
+        } catch (IOException e) {
+            throw new IOException("Código incorrecto o vencido", e);
+        }
+        byte[] theirs;
+        try {
+            theirs = gcm(key, Cipher.DECRYPT_MODE, 0, enc);
+        } catch (Exception e) {
+            throw new IOException("Código incorrecto o vencido", e);
+        }
+        int end = 1;
+        while (end < theirs.length && theirs[end] != 0) end++;
+        return new String(theirs, 1, end - 1, StandardCharsets.UTF_8);
+    }
+
+    // ---------- marco de pairing_connection ----------
+
+    private static void writePacket(Chan ch, int type, byte[] payload) throws IOException {
+        ByteBuffer b = ByteBuffer.allocate(6 + payload.length); // big endian
+        b.put((byte) 1).put((byte) type).putInt(payload.length).put(payload);
+        ch.write(b.array());
+    }
+
+    private static byte[] readPacket(Chan ch, int wantType) throws IOException {
+        byte[] h = new byte[6];
+        ch.readFully(h);
+        ByteBuffer hb = ByteBuffer.wrap(h);
+        int version = hb.get() & 255, type = hb.get() & 255, len = hb.getInt();
         if (version != 1 || type != wantType || len < 0 || len > 2 * PEER_INFO + 64)
             throw new IOException("respuesta inesperada de la TV");
         byte[] b = new byte[len];
-        in.readFully(b);
+        ch.readFully(b);
         return b;
     }
 
@@ -148,7 +200,7 @@ final class AdbTls {
 
     /** true si este Android puede vincular con código (la API pública existe desde Android 12). */
     static boolean canPair() {
-        return android.os.Build.VERSION.SDK_INT >= 31;
+        return true; // Android 12+: API pública; Android 11: Tls13 propio
     }
 
     /** RFC 5705 con la etiqueta de adb. Android 12+ lo trae público (en Android 11 está bloqueado para apps). */
