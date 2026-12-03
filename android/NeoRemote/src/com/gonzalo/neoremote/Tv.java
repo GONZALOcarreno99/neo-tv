@@ -84,35 +84,89 @@ final class Tv {
         } catch (Exception ignored) { /* best effort */ }
     }
 
-    /** Equipos de la red local con el puerto 5555 (ADB) abierto. */
-    static List<String> openPorts() {
-        String prefix = null;
+    /**
+     * Las IP a revisar: las de la red Wi-Fi (o cable) del celular. Antes se tomaba la última
+     * interfaz con IPv4, que en muchos celulares es la de datos móviles o la de una VPN, y
+     * entonces se buscaba la TV en una red donde no está.
+     */
+    static List<String> lanHosts(Context c) {
+        List<String> hosts = new ArrayList<String>();
+        int[] net = wifiAddress(c);
+        if (net == null) net = ifaceAddress();
+        if (net == null) return hosts;
+        int ip = net[0], len = Math.max(22, Math.min(30, net[1])); // como mucho 1022 equipos
+        int mask = len == 0 ? 0 : -1 << (32 - len);
+        int base = ip & mask, count = (1 << (32 - len)) - 2;
+        for (int i = 1; i <= count; i++) {
+            int h = base + i;
+            if (h == ip) continue;
+            hosts.add(((h >>> 24) & 255) + "." + ((h >>> 16) & 255) + "." + ((h >>> 8) & 255) + "." + (h & 255));
+        }
+        return hosts;
+    }
+
+    /** {ip, largo del prefijo} de la red Wi-Fi o Ethernet, según Android. */
+    @SuppressWarnings("deprecation")
+    private static int[] wifiAddress(Context c) {
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities nc = cm.getNetworkCapabilities(n);
+                if (nc == null || !(nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        || nc.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET))) continue;
+                android.net.LinkProperties lp = cm.getLinkProperties(n);
+                if (lp == null) continue;
+                for (android.net.LinkAddress la : lp.getLinkAddresses())
+                    if (la.getAddress() instanceof Inet4Address)
+                        return new int[] { toInt(la.getAddress()), la.getPrefixLength() };
+            }
+        } catch (Exception ignored) { /* se prueba con las interfaces */ }
+        return null;
+    }
+
+    /** Respaldo: la interfaz wlan/eth, nunca datos móviles (rmnet, ccmni...) ni VPN (tun). */
+    private static int[] ifaceAddress() {
         try {
             for (Enumeration<NetworkInterface> e = NetworkInterface.getNetworkInterfaces(); e.hasMoreElements(); ) {
-                for (Enumeration<InetAddress> a = e.nextElement().getInetAddresses(); a.hasMoreElements(); ) {
-                    InetAddress ad = a.nextElement();
-                    if (ad instanceof Inet4Address && !ad.isLoopbackAddress()) {
-                        String s = ad.getHostAddress();
-                        prefix = s.substring(0, s.lastIndexOf('.') + 1);
-                    }
-                }
+                NetworkInterface ni = e.nextElement();
+                String name = ni.getName() == null ? "" : ni.getName();
+                if (!(name.startsWith("wlan") || name.startsWith("eth") || name.startsWith("ap"))) continue;
+                for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses())
+                    if (ia.getAddress() instanceof Inet4Address && !ia.getAddress().isLoopbackAddress())
+                        return new int[] { toInt(ia.getAddress()), ia.getNetworkPrefixLength() };
             }
         } catch (Exception ignored) { /* sin red */ }
+        return null;
+    }
+
+    private static int toInt(InetAddress a) {
+        byte[] b = a.getAddress();
+        return ((b[0] & 255) << 24) | ((b[1] & 255) << 16) | ((b[2] & 255) << 8) | (b[3] & 255);
+    }
+
+    /** Equipos de la red local con el puerto 5555 (ADB) abierto. */
+    static List<String> openPorts(Context c) {
         final List<String> found = Collections.synchronizedList(new ArrayList<String>());
-        if (prefix == null) return found;
-        ExecutorService ex = Executors.newFixedThreadPool(48);
-        for (int i = 1; i < 255; i++) {
-            final String ip = prefix + i;
+        List<String> hosts = lanHosts(c);
+        if (hosts.isEmpty()) return found;
+        ExecutorService ex = Executors.newFixedThreadPool(64);
+        for (final String ip : hosts) {
             ex.execute(() -> {
                 try (Socket s = new Socket()) {
-                    s.connect(new InetSocketAddress(ip, 5555), 350);
+                    s.connect(new InetSocketAddress(ip, 5555), 400);
                     found.add(ip);
                 } catch (IOException ignored) { /* no es la TV */ }
             });
         }
         ex.shutdown();
-        try { ex.awaitTermination(15, TimeUnit.SECONDS); } catch (InterruptedException ignored) { /* listo */ }
-        return found;
+        try { ex.awaitTermination(25, TimeUnit.SECONDS); } catch (InterruptedException ignored) { /* listo */ }
+        ex.shutdownNow();
+        return new ArrayList<String>(found);
+    }
+
+    /** true si el celular está en un Wi-Fi (o cable); si no, buscar la TV no tiene sentido. */
+    static boolean onLan(Context c) {
+        return wifiAddress(c) != null || ifaceAddress() != null;
     }
 
     /**
@@ -150,7 +204,7 @@ final class Tv {
                 // a mitad de la espera, si sigue sin contestar, ver si la TV cambió de IP
                 if (wake && !searched && System.currentTimeMillis() > end - 6000) {
                     searched = true;
-                    if (find(c, openPorts()) != null) continue;
+                    if (find(c, openPorts(c)) != null) continue;
                 }
                 if (System.currentTimeMillis() > end) throw e;
                 if (wake && tries++ % 3 == 0) wakeOnLan(c);

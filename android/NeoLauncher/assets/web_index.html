@@ -254,6 +254,10 @@
   .primary { background: linear-gradient(180deg, #3BE0F5, #12A9C4); box-shadow: 0 8px 24px rgba(34,211,238,.25); }
   #pair { background: radial-gradient(120% 55% at 50% -12%, rgba(34,211,238,.14), transparent 62%), linear-gradient(180deg, #0C1018, #04060A); }
   #pair img { box-shadow: 0 12px 40px rgba(34,211,238,.25); }
+  #adbHint { margin: 0 16px 10px; padding: 12px 14px; border-radius: 14px; background: rgba(251,191,36,.10);
+    border: 1px solid rgba(251,191,36,.35); color: #FDE68A; font-size: 14px; line-height: 1.45; }
+  #adbHint b { color: #fff; }
+  #adbHint[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -276,6 +280,8 @@
   <button data-tab="siri"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>Siri</button>
   <button data-tab="opt"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 9l-4.7 1.6L12 15l-1.8-4.4L5.5 9l4.7-1.4z"/><path d="M18 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>Limpiar</button>
 </nav>
+
+<div id="adbHint" role="status" hidden></div>
 
 <main>
   <section class="panel sel" id="control">
@@ -417,6 +423,7 @@
       lastMsg = Date.now();
       try {
         const s = JSON.parse(e.data);
+        if (s.adb !== undefined) showAdb(s.adb);
         if (s.awake === undefined) return;
         ime = s.ime; awake = s.awake;
         $('power').classList.toggle('on', awake);
@@ -440,6 +447,18 @@
       retryTimer = setTimeout(connect, retry);
       retry = Math.min(retry * 1.6, 4000);
     };
+  }
+
+  // Qué le falta a la TV para obedecer (la página carga igual, pero sin ADB los botones no hacen nada)
+  const ADB_HINTS = {
+    off: 'La TV todavía no deja que NEO la controle. En la TV: <b>Ajustes › Sistema › Opciones de desarrollador</b> y activa <b>Depuración por red</b> (o «ADB por red»). Si no ves Opciones de desarrollador: <b>Ajustes › Sistema › Acerca de</b> y pulsa <b>Compilación</b> 7 veces.',
+    ask: 'Mira la TV: dice <b>«¿Permitir depuración?»</b>. Marca <b>Permitir siempre</b> y toca <b>Aceptar</b> con el control de la TV.',
+    denied: 'La TV no dio permiso (el aviso se cerró o se rechazó). Toca cualquier botón de aquí y, cuando la TV pregunte, marca <b>Permitir siempre</b> y toca <b>Aceptar</b>.'
+  };
+  function showAdb(st) {
+    const h = $('adbHint');
+    if (ADB_HINTS[st]) { h.innerHTML = ADB_HINTS[st]; h.hidden = false; }
+    else h.hidden = true;
   }
 
   function forget() {

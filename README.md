@@ -47,9 +47,21 @@ Nunca toca la Play Store, los servicios de Google, los ajustes, el Wi-Fi, el Blu
 ## Antes de empezar (una sola vez)
 
 1. En la TV: **Ajustes › Sistema › Acerca de** y pulsa **Compilación** 7 veces. Aparece "Ahora eres desarrollador".
-2. **Ajustes › Sistema › Opciones de desarrollador** y activa **Depuración USB** y **Depuración por red** (en algunas marcas se llama "ADB por red" o "Depuración inalámbrica").
+2. **Ajustes › Sistema › Opciones de desarrollador** y activa **Depuración USB** y **Depuración por red** (en algunas marcas se llama "ADB por red"). Ojo: **«Depuración inalámbrica»**, la que pide un código de vinculación, es otra cosa y NEO todavía no la usa: mira [¿No conecta?](#no-conecta-revisa-esto-en-orden).
 3. Anota la IP de la TV: **Ajustes › Red e Internet ›** tu Wi-Fi.
 4. La primera vez que te conectes, la TV muestra un aviso: marca **Permitir siempre** y acepta.
+
+## ¿No conecta? Revisa esto en orden
+
+| Lo que ves | Qué pasa | Qué hacer |
+|---|---|---|
+| La app dice **«No encontré la TV»** | La TV no tiene abierta la depuración por red, o están en Wi-Fi distintos | Activa **Depuración por red** (pasos de arriba). TV y celular en el **mismo Wi-Fi**: no la red de invitados. Apaga la VPN del celular. Si sigue igual: ⚙ › escribe la IP de la TV a mano |
+| En la TV no aparece **«Depuración por red»**, solo **«Depuración inalámbrica»** (pide un código de vinculación) | Pasa en varias Google TV y TVs con Android 12 o más nuevo. NEO todavía no habla ese modo | Con una PC, una vez: `adb pair IP:PUERTO` con el código de la TV, después `adb connect IP:PUERTO` y `adb tcpip 5555`. Queda abierto hasta que se reinicie la TV |
+| Apareció un aviso en la TV y se fue | Era **«¿Permitir depuración?»** y se cerró solo | Vuelve a tocar un botón y, en la TV, marca **Permitir siempre** y toca **Aceptar** con el control de la TV |
+| En el iPhone: **«Reconectando…»** o los botones no hacen nada | La versión 1.0 se trababa si la TV todavía no había dado el permiso | Instala la versión 1.1 o más nueva. Ahora la página dice arriba, en amarillo, qué falta hacer en la TV |
+| La página `http://IP:8686` no abre | NEO no está corriendo | Abre NEO una vez en la TV. La IP es la de la TV (**Ajustes › Red**), no la del celular |
+| El código de 6 cifras desaparece muy rápido | La TV no deja a NEO dibujar encima de otras apps | Desde la 1.1 el código se repite en pantalla mientras sirve (1 minuto) |
+| Funcionaba y, después de apagar la TV, dejó de conectar | Algunas marcas apagan la depuración por red al reiniciar | Vuelve a activarla en Opciones de desarrollador |
 
 ## Opción 1 · Celular Android
 

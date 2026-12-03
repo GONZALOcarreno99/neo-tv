@@ -1448,7 +1448,7 @@ public class RemoteActivity extends Activity {
                     if (++failStreak >= 4 && now - lastFind > 120000) {
                         lastFind = now;
                         ui.post(() -> setStatus("Buscando la TV en la red…", DIM));
-                        final String ip = Tv.find(RemoteActivity.this, Tv.openPorts());
+                        final String ip = Tv.find(RemoteActivity.this, Tv.openPorts(RemoteActivity.this));
                         if (ip != null) {
                             ui.post(() -> setStatus("TV encontrada en " + ip, GREEN));
                             next = 100;
@@ -1500,21 +1500,45 @@ public class RemoteActivity extends Activity {
         scanning = true;
         setStatus("Buscando la TV en la red…", DIM);
         new Thread(() -> {
-            List<String> found = Tv.openPorts();
+            List<String> found = Tv.openPorts(this);
             String known = Tv.find(this, found);
             final String ip = known != null ? known : found.isEmpty() ? null : found.get(0);
             if (known == null && ip != null)
                 prefs.edit().putString("host", ip).remove("mac").remove("serial").apply();
             scanning = false;
+            final boolean lan = Tv.onLan(this);
             ui.post(() -> {
                 if (ip == null) {
-                    Toast.makeText(this, "No encontré la TV. Revisa que esté en la misma red.", Toast.LENGTH_LONG).show();
+                    setStatus("No encontré la TV", RED);
+                    showNotFound(lan);
                 } else {
                     Toast.makeText(this, "TV encontrada: " + ip, Toast.LENGTH_LONG).show();
                     io.post(this::fail);
                 }
             });
         }, "scan").start();
+    }
+
+    /** Pasos para dejar lista la TV: casi siempre falta activar «Depuración por red». */
+    private void showNotFound(boolean lan) {
+        if (isFinishing()) return;
+        String msg = !lan
+                ? "El celular no está conectado a un Wi-Fi. Conéctalo al mismo Wi-Fi que la TV y vuelve a buscar."
+                : "No hay ninguna TV lista en tu Wi-Fi. En la TV:\n\n"
+                + "1. Ajustes › Sistema › Acerca de › pulsa «Compilación» 7 veces (dice «Ahora eres desarrollador»).\n"
+                + "2. Ajustes › Sistema › Opciones de desarrollador › activa «Depuración USB» y «Depuración por red» "
+                + "(o «ADB por red»).\n"
+                + "3. Revisa que la TV y este celular estén en el mismo Wi-Fi (no en la red de invitados).\n"
+                + "4. Toca «Buscar otra vez» y acepta en la TV «Permitir siempre».\n\n"
+                + "Si tu TV solo tiene «Depuración inalámbrica» (con código de vinculación), todavía no es compatible: "
+                + "mira la guía en github.com/GONZALOcarreno99/neo-tv.";
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle(lan ? "No encontré la TV" : "Sin Wi-Fi")
+                .setMessage(msg)
+                .setPositiveButton("Buscar otra vez", (d, w) -> scan())
+                .setNeutralButton("Escribir IP", (d, w) -> showSettings())
+                .setNegativeButton("Cerrar", null)
+                .show();
     }
 
     // ---------- optimizar la TV (el trabajo lo hace optimizer/optimizar.sh dentro de la TV) ----------

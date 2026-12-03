@@ -53,7 +53,7 @@ import java.util.concurrent.locks.ReentrantLock;
  * El celular la abre en Safari y la agrega a inicio. Los comandos llegan por WebSocket y se pasan
  * al mismo ayudante de teclas que usa la tablet (KeyServer), que NEO arranca conectándose por ADB
  * a la propia TV. La primera vez, la TV pide «Permitir depuración» para la llave de NEO.
- * Cada celular se empareja una vez con un código de 4 números que aparece en la pantalla.
+ * Cada celular se empareja una vez con un código de 6 números que aparece en la pantalla.
  */
 public class WebRemoteService extends Service {
 
@@ -92,6 +92,16 @@ public class WebRemoteService extends Service {
     private long pairLockUntil;
     private volatile NetWatch net;
     private android.view.View codeView;
+    /**
+     * Cómo va la conexión ADB de NEO con su propia TV, para que el celular diga qué falta:
+     * "" sin probar, ok, off (nadie escucha en el 5555: «Depuración por red» apagada),
+     * ask (la TV muestra «¿Permitir depuración?»), denied (se rechazó o nadie lo aceptó).
+     */
+    private volatile String adbState = "";
+    private volatile long adbRetryAt;
+    private volatile boolean tvIme, tvAwake, tvKnown;
+    /** Las órdenes del celular corren aquí: el hilo del WebSocket nunca espera a ADB (si no, el celular ve «Reconectando…»). */
+    private final ExecutorService cmdPool = Executors.newSingleThreadExecutor();
 
     static void start(Context c) {
         try {
@@ -423,8 +433,21 @@ public class WebRemoteService extends Service {
             ((WindowManager) getSystemService(WINDOW_SERVICE)).addView(box, lp);
             codeView = box;
         } catch (Exception e) {
-            android.widget.Toast.makeText(this, "Código para el celular: " + code, android.widget.Toast.LENGTH_LONG).show();
+            // sin permiso para dibujar encima (TV recién instalada): el aviso corto se repite mientras el código sirva
+            if (!code.equals(toastingCode)) codeToast(code);
         }
+    }
+
+    private String toastingCode; // solo en el hilo principal
+
+    private void codeToast(final String code) {
+        synchronized (this) {
+            if (!code.equals(pairCode) || System.currentTimeMillis() >= pairUntil) { toastingCode = null; return; }
+        }
+        toastingCode = code;
+        android.widget.Toast.makeText(this, "Código para el celular:  " + code.substring(0, 3) + " " + code.substring(3),
+                android.widget.Toast.LENGTH_LONG).show();
+        ui.postDelayed(() -> codeToast(code), 3600);
     }
 
     private final Runnable hideCode = () -> {
@@ -530,7 +553,7 @@ public class WebRemoteService extends Service {
         Client c = new Client(s, out);
         clients.add(c);
         android.util.Log.i("NeoWeb", "celular conectado " + s.getInetAddress().getHostAddress());
-        if (!status.isEmpty()) c.send(status);
+        c.send(statusJson());
         String why = "cerrado por el celular";
         try {
             while (true) {
@@ -551,8 +574,8 @@ public class WebRemoteService extends Service {
                 if (op != 1) continue;
                 String cmd = new String(data, StandardCharsets.UTF_8);
                 // el celular comprueba cada pocos segundos que la conexión sigue viva
-                if (cmd.equals("ping")) c.send(status.isEmpty() ? "{}" : status);
-                else command(cmd);
+                if (cmd.equals("ping")) c.send(statusJson());
+                else cmdPool.execute(() -> command(cmd));
             }
         } catch (IOException e) {
             why = e.getMessage();
@@ -581,6 +604,8 @@ public class WebRemoteService extends Service {
         boolean ok = cmd.startsWith("k ") || cmd.startsWith("l ") || cmd.startsWith("d ") || cmd.startsWith("t ")
                 || cmd.startsWith("p ") || cmd.equals("c") || cmd.equals("cl") || cmd.equals("h");
         if (!ok || cmd.indexOf('\n') >= 0) return;
+        // mientras la TV pregunta «¿Permitir depuración?» no se juntan teclas para soltarlas todas al aceptar
+        if ("ask".equals(adbState) && lock.isLocked()) return;
         boolean pointer = cmd.startsWith("p ") || cmd.equals("c") || cmd.equals("cl");
         try {
             ensureKeys();
@@ -859,14 +884,57 @@ public class WebRemoteService extends Service {
     private void ensureAdb() throws Exception {
         Adb a = adb;
         if (a != null && a.alive()) return;
-        adb = Adb.connect("127.0.0.1", 5555, 2000, keyPair(), new Adb.Listener() {
-            @Override public void onNeedsApproval() {
-                ui.post(() -> android.widget.Toast.makeText(WebRemoteService.this,
-                        "Acepta «Permitir siempre» para usar el control desde el celular", android.widget.Toast.LENGTH_LONG).show());
+        // sin esta pausa, una TV sin permiso mostraría el aviso de depuración una y otra vez
+        if (System.currentTimeMillis() < adbRetryAt) throw new IOException("ADB en pausa: " + adbState);
+        try {
+            adb = Adb.connect("127.0.0.1", 5555, 2000, keyPair(), new Adb.Listener() {
+                @Override public void onNeedsApproval() {
+                    setAdbState("ask");
+                    ui.post(() -> android.widget.Toast.makeText(WebRemoteService.this,
+                            "Para usar el control desde el celular: marca «Permitir siempre» y toca Aceptar",
+                            android.widget.Toast.LENGTH_LONG).show());
+                }
+                @Override public void onDisconnected() { dropAdb(); }
+            });
+            keys = null;
+            adbRetryAt = 0;
+            setAdbState("ok");
+        } catch (java.net.ConnectException | java.net.SocketTimeoutException e) {
+            if ("ask".equals(adbState)) {          // se cerró o venció el aviso sin aceptarlo
+                setAdbState("denied");
+                adbRetryAt = System.currentTimeMillis() + 30000;
+            } else {                               // nadie escucha en el 5555
+                setAdbState("off");
+                adbRetryAt = System.currentTimeMillis() + 5000;
             }
-            @Override public void onDisconnected() { dropAdb(); }
-        });
-        keys = null;
+            throw e;
+        } catch (Exception e) {
+            setAdbState("ask".equals(adbState) || e.getMessage() != null && e.getMessage().contains("rechaz") ? "denied" : "off");
+            adbRetryAt = System.currentTimeMillis() + ("denied".equals(adbState) ? 30000 : 5000);
+            throw e;
+        }
+    }
+
+    /** Lo que el celular necesita saber de la TV (también va en la respuesta a cada ping). */
+    private String statusJson() {
+        StringBuilder b = new StringBuilder("{\"adb\":\"").append(adbState).append('"');
+        if (tvKnown) b.append(",\"ime\":").append(tvIme).append(",\"awake\":").append(tvAwake);
+        b.append(",\"nd\":").append(net == null ? 0 : net.unknownOnline().size()).append('}');
+        return b.toString();
+    }
+
+    private void setAdbState(String s) {
+        if (s.equals(adbState)) return;
+        adbState = s;
+        android.util.Log.i("NeoWeb", "adb: " + s);
+        pushStatus();
+    }
+
+    private void pushStatus() {
+        String now = statusJson();
+        if (now.equals(status)) return;
+        status = now;
+        for (Client c : clients) c.send(now);
     }
 
     private void ensureKeys() throws Exception {
@@ -1030,12 +1098,11 @@ public class WebRemoteService extends Service {
                 if (clients.isEmpty()) continue;
                 String o = exec("dumpsys input_method | grep -m1 -o 'mInputShown=[a-z]*'; "
                         + "dumpsys power | grep -m1 -o 'mWakefulness=[A-Za-z]*'");
-                if (o.isEmpty()) continue;
-                String now = "{\"ime\":" + o.contains("mInputShown=true") + ",\"awake\":" + o.contains("Awake")
-                        + ",\"nd\":" + (net == null ? 0 : net.unknownOnline().size()) + "}";
-                boolean changed = !now.equals(status);
-                status = now;
-                if (changed) for (Client c : clients) c.send(now);
+                if (o.isEmpty()) { pushStatus(); continue; }
+                tvIme = o.contains("mInputShown=true");
+                tvAwake = o.contains("Awake");
+                tvKnown = true;
+                pushStatus();
             } catch (InterruptedException e) {
                 return;
             }
