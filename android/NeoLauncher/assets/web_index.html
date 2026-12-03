@@ -258,6 +258,15 @@
     border: 1px solid rgba(251,191,36,.35); color: #FDE68A; font-size: 14px; line-height: 1.45; }
   #adbHint b { color: #fff; }
   #adbHint[hidden] { display: none; }
+  #adbHint .wl { margin-top: 12px; padding-top: 12px; border-top: 1px solid rgba(251,191,36,.25); }
+  #adbHint .wl p { margin: 0 0 10px; }
+  #adbHint .wlrow { display: flex; gap: 8px; margin-bottom: 8px; }
+  #adbHint input { flex: 1; min-width: 0; height: 44px; border-radius: 10px; border: 0; outline: 0; padding: 0 12px;
+    background: rgba(255,255,255,.08); color: #fff; font-size: 18px; letter-spacing: 2px; }
+  #adbHint button { width: 100%; height: 44px; border-radius: 10px; border: 0; background: #FBBF24; color: #111;
+    font-size: 16px; font-weight: 600; }
+  #adbHint button:disabled { opacity: .5; }
+  #adbHint #wlMsg { margin: 8px 0 0; color: #fff; }
 </style>
 </head>
 <body>
@@ -423,7 +432,7 @@
       lastMsg = Date.now();
       try {
         const s = JSON.parse(e.data);
-        if (s.adb !== undefined) showAdb(s.adb);
+        if (s.adb !== undefined) showAdb(s.adb, s.wl);
         if (s.awake === undefined) return;
         ime = s.ime; awake = s.awake;
         $('power').classList.toggle('on', awake);
@@ -453,13 +462,34 @@
   const ADB_HINTS = {
     off: 'La TV todavía no deja que NEO la controle. En la TV: <b>Ajustes › Sistema › Opciones de desarrollador</b> y activa <b>Depuración por red</b> (o «ADB por red»). Si no ves Opciones de desarrollador: <b>Ajustes › Sistema › Acerca de</b> y pulsa <b>Compilación</b> 7 veces.',
     ask: 'Mira la TV: dice <b>«¿Permitir depuración?»</b>. Marca <b>Permitir siempre</b> y toca <b>Aceptar</b> con el control de la TV.',
-    denied: 'La TV no dio permiso (el aviso se cerró o se rechazó). Toca cualquier botón de aquí y, cuando la TV pregunte, marca <b>Permitir siempre</b> y toca <b>Aceptar</b>.'
+    denied: 'La TV no dio permiso (el aviso se cerró o se rechazó). Toca cualquier botón de aquí y, cuando la TV pregunte, marca <b>Permitir siempre</b> y toca <b>Aceptar</b>.',
+    pair: 'La TV ya no reconoce a NEO (se quitaron los permisos de depuración). Vuelve a vincularla con el código:'
   };
-  function showAdb(st) {
+  // TVs con «Depuración inalámbrica» (Google TV, Android 11+): el código que muestra la TV se escribe aquí
+  const WL_FORM = '<div class="wl"><p>¿Tu TV tiene <b>Depuración inalámbrica</b>? Actívala en Opciones de desarrollador, '
+    + 'entra y elige <b>Vincular dispositivo con código de vinculación</b>. Deja esa ventana abierta y escribe aquí:</p>'
+    + '<div class="wlrow"><input id="wlCode" inputmode="numeric" pattern="[0-9]*" maxlength="6" placeholder="Código" autocomplete="off">'
+    + '<input id="wlPort" inputmode="numeric" pattern="[0-9]*" maxlength="5" placeholder="Puerto (opcional)" autocomplete="off"></div>'
+    + '<button id="wlGo" type="button">Vincular</button><p id="wlMsg"></p></div>';
+  let adbShown = null;
+  function showAdb(st, wl) {
+    if (st + wl === adbShown) return; // no borrar lo que se está escribiendo
+    adbShown = st + wl;
     const h = $('adbHint');
-    if (ADB_HINTS[st]) { h.innerHTML = ADB_HINTS[st]; h.hidden = false; }
-    else h.hidden = true;
+    if (!ADB_HINTS[st]) { h.hidden = true; return; }
+    h.innerHTML = ADB_HINTS[st] + (wl && (st === 'off' || st === 'pair') ? WL_FORM : '');
+    h.hidden = false;
   }
+  $('adbHint').addEventListener('click', e => {
+    if (!e.target || e.target.id !== 'wlGo') return;
+    const code = $('wlCode').value.trim(), port = $('wlPort').value.trim(), msg = $('wlMsg'), btn = e.target;
+    if (!/^[0-9]{6}$/.test(code)) { msg.textContent = 'El código son 6 números.'; return; }
+    btn.disabled = true;
+    msg.textContent = 'Vinculando… (hasta 10 s)';
+    fetch(`/adbpair?t=${token}&code=${code}&port=${encodeURIComponent(port)}`).then(r => r.json()).then(j => {
+      msg.textContent = j.ok ? '¡Listo! TV vinculada. Ya puedes cerrar la ventana de la TV.' : j.error;
+    }).catch(() => { msg.textContent = 'No se pudo hablar con la TV.'; }).finally(() => { btn.disabled = false; });
+  });
 
   function forget() {
     token = null;

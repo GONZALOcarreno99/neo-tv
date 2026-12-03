@@ -245,6 +245,18 @@ public class WebRemoteService extends Service {
                     }
                     break;
                 }
+                case "/adbpair": {
+                    if (!validToken(args.get("t"))) { reply(out, 403, "text/plain", new byte[0]); break; }
+                    String err = null;
+                    try { pairSelf(args.get("code"), args.get("port")); } catch (Exception e) {
+                        android.util.Log.w("NeoWeb", "no se pudo vincular", e);
+                        err = e.getMessage() == null ? "No se pudo vincular" : e.getMessage();
+                    }
+                    String body = err == null ? "{\"ok\":true}"
+                            : "{\"error\":\"" + err.replace("\\", "\\\\").replace("\"", "'") + "\"}";
+                    reply(out, 200, "application/json; charset=utf-8", body.getBytes(StandardCharsets.UTF_8));
+                    break;
+                }
                 case "/pc": {
                     if (!validToken(args.get("t"))) { reply(out, 403, "text/plain", new byte[0]); break; }
                     String act = args.get("do") == null ? "" : args.get("do");
@@ -887,15 +899,13 @@ public class WebRemoteService extends Service {
         // sin esta pausa, una TV sin permiso mostraría el aviso de depuración una y otra vez
         if (System.currentTimeMillis() < adbRetryAt) throw new IOException("ADB en pausa: " + adbState);
         try {
-            adb = Adb.connect("127.0.0.1", 5555, 2000, keyPair(), new Adb.Listener() {
-                @Override public void onNeedsApproval() {
-                    setAdbState("ask");
-                    ui.post(() -> android.widget.Toast.makeText(WebRemoteService.this,
-                            "Para usar el control desde el celular: marca «Permitir siempre» y toca Aceptar",
-                            android.widget.Toast.LENGTH_LONG).show());
-                }
-                @Override public void onDisconnected() { dropAdb(); }
-            });
+            Adb n;
+            try {
+                n = Adb.connect("127.0.0.1", 5555, 2000, keyPair(), adbListener);
+            } catch (java.net.ConnectException e) {
+                n = connectWireless(e); // TV con «Depuración inalámbrica» en vez de «por red»
+            }
+            adb = n;
             keys = null;
             adbRetryAt = 0;
             setAdbState("ok");
@@ -909,15 +919,94 @@ public class WebRemoteService extends Service {
             }
             throw e;
         } catch (Exception e) {
-            setAdbState("ask".equals(adbState) || e.getMessage() != null && e.getMessage().contains("rechaz") ? "denied" : "off");
+            String m = e.getMessage() == null ? "" : e.getMessage();
+            setAdbState(m.contains("vincúl") ? "pair"
+                    : "ask".equals(adbState) || m.contains("rechaz") ? "denied" : "off");
             adbRetryAt = System.currentTimeMillis() + ("denied".equals(adbState) ? 30000 : 5000);
             throw e;
         }
     }
 
+    private final Adb.Listener adbListener = new Adb.Listener() {
+        @Override public void onNeedsApproval() {
+            setAdbState("ask");
+            ui.post(() -> android.widget.Toast.makeText(WebRemoteService.this,
+                    "Para usar el control desde el celular: marca «Permitir siempre» y toca Aceptar",
+                    android.widget.Toast.LENGTH_LONG).show());
+        }
+        @Override public void onDisconnected() { dropAdb(); }
+    };
+
+    // ---------- depuración inalámbrica (Android 11+): NEO se vincula con su propia TV ----------
+
+    /** Conexión cifrada al puerto de «Depuración inalámbrica» (cambia cada vez que se activa). */
+    private Adb connectWireless(Exception notOnTcp) throws Exception {
+        if (!prefs.getBoolean("wl", false)) throw notOnTcp;
+        int last = prefs.getInt("wl_port", -1);
+        if (last > 0) {
+            try { return Adb.connect("127.0.0.1", last, 2000, keyPair(), adbListener); } catch (java.net.ConnectException ignored) { /* otro puerto */ }
+        }
+        int port = tlsPortFromProps();
+        if (port <= 0) {
+            String guid = prefs.getString("wl_guid", "");
+            for (Mdns.Service s : Mdns.find(this, Mdns.CONNECT, 4000))
+                if (s.name.equals(guid) || isLocal(s.host)) port = s.port;
+        }
+        if (port <= 0) throw new java.net.ConnectException("depuración inalámbrica apagada");
+        Adb a = Adb.connect("127.0.0.1", port, 3000, keyPair(), adbListener);
+        prefs.edit().putInt("wl_port", port).apply();
+        return a;
+    }
+
+    /** adbd deja el puerto en una propiedad; en algunas TVs las apps la pueden leer. */
+    private static int tlsPortFromProps() {
+        try {
+            Object v = Class.forName("android.os.SystemProperties").getMethod("get", String.class).invoke(null, "service.adb.tls.port");
+            return Integer.parseInt(String.valueOf(v).trim());
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private static boolean isLocal(String host) {
+        try {
+            java.net.InetAddress a = java.net.InetAddress.getByName(host);
+            return a.isLoopbackAddress() || java.net.NetworkInterface.getByInetAddress(a) != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * El código de 6 cifras lo escribe el celular mientras la TV muestra «Vincular dispositivo con
+     * código de vinculación». port: el que aparece en esa ventana (opcional; si no, se busca por mDNS).
+     */
+    private void pairSelf(String code, String portText) throws Exception {
+        if (code == null || !code.trim().matches("[0-9]{6}")) throw new Exception("El código son 6 números");
+        int port = -1;
+        if (portText != null && portText.trim().matches("[0-9]{2,5}")) port = Integer.parseInt(portText.trim());
+        else {
+            for (Mdns.Service s : Mdns.find(this, Mdns.PAIRING, 6000)) if (isLocal(s.host)) port = s.port;
+            if (port <= 0) throw new Exception("No encontré la ventana de vinculación en la TV. Déjala abierta, "
+                    + "o escribe también el puerto (los números después de los dos puntos).");
+        }
+        KeyPair kp = keyPair();
+        String guid = AdbTls.pair("127.0.0.1", port, code.trim(), kp,
+                Adb.publicKey((java.security.interfaces.RSAPublicKey) kp.getPublic()));
+        prefs.edit().putBoolean("wl", true).putString("wl_guid", guid).remove("wl_port").apply();
+        android.util.Log.i("NeoWeb", "vinculada por depuración inalámbrica: " + guid);
+        adbRetryAt = 0;
+        dropAdb();
+        cmdPool.execute(() -> {
+            lock.lock();
+            try { ensureAdb(); } catch (Exception ignored) { /* el estado ya lo dice */ } finally { lock.unlock(); }
+        });
+    }
+
     /** Lo que el celular necesita saber de la TV (también va en la respuesta a cada ping). */
     private String statusJson() {
         StringBuilder b = new StringBuilder("{\"adb\":\"").append(adbState).append('"');
+        b.append(",\"wl\":").append(AdbTls.canPair());
         if (tvKnown) b.append(",\"ime\":").append(tvIme).append(",\"awake\":").append(tvAwake);
         b.append(",\"nd\":").append(net == null ? 0 : net.unknownOnline().size()).append('}');
         return b.toString();

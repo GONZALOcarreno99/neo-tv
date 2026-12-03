@@ -30,7 +30,8 @@ import javax.crypto.Cipher;
 final class Adb {
 
     private static final int CNXN = 0x4e584e43, AUTH = 0x48545541, OPEN = 0x4e45504f,
-            OKAY = 0x59414b4f, CLSE = 0x45534c43, WRTE = 0x45545257;
+            OKAY = 0x59414b4f, CLSE = 0x45534c43, WRTE = 0x45545257,
+            STLS = 0x534c5453, STLS_VERSION = 0x01000000;
     private static final byte[] SHA1_PREFIX = { 0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e,
             0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14 };
     private static final byte[] EOF = new byte[0];
@@ -72,6 +73,9 @@ final class Adb {
     }
 
     private final Socket sock = new Socket();
+    /** El socket por donde va ADB: el mismo, o TLS encima si la TV usa «Depuración inalámbrica». */
+    private Socket io = sock;
+    private volatile boolean tls;
     private DataInputStream input;
     private OutputStream output;
     private final Map<Integer, Stream> streams = new ConcurrentHashMap<Integer, Stream>();
@@ -80,6 +84,9 @@ final class Adb {
     private Listener listener;
 
     boolean alive() { return alive; }
+
+    /** true si la conexión va cifrada (depuración inalámbrica). */
+    boolean tls() { return tls; }
 
     static Adb connect(String host, int port, int timeoutMs, KeyPair kp, Listener l) throws Exception {
         return connect(host, port, timeoutMs, kp, l, true);
@@ -101,6 +108,23 @@ final class Adb {
             int[] h = a.readHeader();
             byte[] data = a.readData(h[3]);
             if (h[0] == CNXN) break;
+            if (h[0] == STLS && !a.tls) {
+                // depuración inalámbrica: todo sigue cifrado y la TV reconoce la llave por el certificado
+                a.send(STLS, STLS_VERSION, 0, null);
+                javax.net.ssl.SSLSocket ss;
+                try {
+                    ss = AdbTls.wrap(a.sock, host, port, kp);
+                } catch (Exception e) {
+                    try { a.sock.close(); } catch (IOException ignored) { /* ya cerrado */ }
+                    throw new IOException("La TV no conoce este equipo: vincúlalo con el código de «Depuración inalámbrica»", e);
+                }
+                ss.setSoTimeout(6000);
+                a.io = ss;
+                a.tls = true;
+                a.input = new DataInputStream(ss.getInputStream());
+                a.output = ss.getOutputStream();
+                continue;
+            }
             if (h[0] != AUTH || h[1] != 1) continue;
             if (!sentSignature) {
                 a.send(AUTH, 2, 0, sign(kp, data));
@@ -112,13 +136,13 @@ final class Adb {
                 a.send(AUTH, 3, 0, publicKey((RSAPublicKey) kp.getPublic()));
                 sentKey = true;
                 if (l != null) l.onNeedsApproval();
-                a.sock.setSoTimeout(90000);
+                a.io.setSoTimeout(90000);
             } else {
                 a.sock.close();
                 throw new IOException("La TV rechazó la conexión");
             }
         }
-        a.sock.setSoTimeout(0);
+        a.io.setSoTimeout(0);
         a.alive = true;
         Thread reader = new Thread(a::readLoop, "adb-reader");
         reader.setDaemon(true);
@@ -156,6 +180,7 @@ final class Adb {
 
     void close() {
         alive = false;
+        try { io.close(); } catch (IOException ignored) { /* ya cerrado */ }
         try { sock.close(); } catch (IOException ignored) { /* ya cerrado */ }
     }
 
@@ -231,7 +256,7 @@ final class Adb {
     }
 
     /** Clave pública en el formato de Android (estructura RSAPublicKey de mincrypt, en base64). */
-    private static byte[] publicKey(RSAPublicKey k) {
+    static byte[] publicKey(RSAPublicKey k) {
         BigInteger n = k.getModulus();
         BigInteger r32 = BigInteger.ONE.shiftLeft(32);
         BigInteger n0inv = n.mod(r32).modInverse(r32).negate().mod(r32);

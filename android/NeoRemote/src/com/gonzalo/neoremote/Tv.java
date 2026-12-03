@@ -45,6 +45,75 @@ final class Tv {
         return prefs(c).getString("host", DEFAULT_HOST);
     }
 
+    /** 5555 con «Depuración por red»; con «Depuración inalámbrica», el que anuncia la TV (cambia seguido). */
+    static int port(Context c) {
+        return prefs(c).getInt("port", 5555);
+    }
+
+    // ---------- depuración inalámbrica (Android 11+, vincular con código) ----------
+
+    /**
+     * Vincula este celular con la TV usando el código de 6 cifras y deja guardado dónde conectarse.
+     * where: "IP:puerto" que muestra la TV bajo el código, o vacío para buscarlo solo.
+     * Devuelve un texto para mostrar.
+     */
+    static String pairWireless(Context c, String where, String code) throws Exception {
+        if (!code.trim().matches("[0-9]{6}")) throw new Exception("El código son 6 números");
+        String host = null;
+        int pport = -1;
+        where = where == null ? "" : where.trim();
+        if (!where.isEmpty()) {
+            int colon = where.lastIndexOf(':');
+            if (colon <= 0) throw new Exception("Escribe IP y puerto así: 192.168.1.50:37123");
+            host = where.substring(0, colon);
+            pport = Integer.parseInt(where.substring(colon + 1).trim());
+        } else {
+            String known = host(c);
+            for (Mdns.Service s : Mdns.find(c, Mdns.PAIRING, 6000)) {
+                if (host == null || s.host.equals(known)) { host = s.host; pport = s.port; }
+            }
+            if (host == null) throw new Exception("No veo ninguna TV esperando código. En la TV deja abierta la ventana "
+                    + "«Vincular dispositivo con código de vinculación» y vuelve a intentar, o escribe la IP y el puerto que muestra.");
+        }
+        KeyPair kp = keyPair(c);
+        String guid = AdbTls.pair(host, pport, code, kp, Adb.publicKey((java.security.interfaces.RSAPublicKey) kp.getPublic()));
+        prefs(c).edit().putBoolean("wireless", true).putString("guid", guid).putString("host", host)
+                .remove("mac").remove("serial").apply();
+        // ahora el puerto para conectarse (es otro que el de vincular)
+        Mdns.Service svc = findConnect(c, host, guid);
+        if (svc == null) return "Vinculado. Ahora en ⚙ escribe la IP y el puerto que dice la TV en «Depuración inalámbrica» "
+                + "(arriba, «Dirección IP y puerto»).";
+        Adb a = Adb.connect(svc.host, svc.port, 3000, kp, null, false);
+        try {
+            String serial = a.exec("getprop ro.serialno", 3000).trim();
+            prefs(c).edit().putString("host", svc.host).putInt("port", svc.port).putString("serial", serial).apply();
+        } finally {
+            a.close();
+        }
+        return "¡Listo! TV vinculada";
+    }
+
+    /** El anuncio _adb-tls-connect de la TV vinculada (mismo nombre que dio al vincular, o la misma IP). */
+    static Mdns.Service findConnect(Context c, String host, String guid) {
+        Mdns.Service byHost = null;
+        for (Mdns.Service s : Mdns.find(c, Mdns.CONNECT, 5000)) {
+            if (guid != null && !guid.isEmpty() && s.name.equals(guid)) return s;
+            if (s.host.equals(host)) byHost = s;
+        }
+        return byHost;
+    }
+
+    /** Si la TV usa depuración inalámbrica y el puerto cambió (se reinició), lo vuelve a encontrar. */
+    static boolean reviveWireless(Context c) {
+        SharedPreferences p = prefs(c);
+        if (!p.getBoolean("wireless", false)) return false;
+        Mdns.Service s = findConnect(c, host(c), p.getString("guid", null));
+        if (s == null) return false;
+        if (s.host.equals(host(c)) && s.port == port(c)) return false;
+        p.edit().putString("host", s.host).putInt("port", s.port).apply();
+        return true;
+    }
+
     static synchronized KeyPair keyPair(Context c) throws Exception {
         if (keyPair != null) return keyPair;
         File priv = new File(c.getFilesDir(), "adbkey"), pub = new File(c.getFilesDir(), "adbkey.pub");
@@ -181,7 +250,7 @@ final class Tv {
                 a = Adb.connect(ip, 5555, 800, keyPair(c), null, false);
                 String s = a.exec("getprop ro.serialno", 3000).trim();
                 if (serial == null || serial.equals(s)) {
-                    prefs(c).edit().putString("host", ip).putString("serial", s).apply();
+                    prefs(c).edit().putString("host", ip).putInt("port", 5555).putString("serial", s).apply();
                     return ip;
                 }
             } catch (Exception ignored) { /* otro equipo o sin autorizar */
@@ -199,7 +268,7 @@ final class Tv {
         boolean searched = false;
         while (true) {
             try {
-                return Adb.connect(host(c), 5555, 1200, keyPair(c), null);
+                return Adb.connect(host(c), port(c), 1200, keyPair(c), null);
             } catch (Exception e) {
                 // a mitad de la espera, si sigue sin contestar, ver si la TV cambió de IP
                 if (wake && !searched && System.currentTimeMillis() > end - 6000) {

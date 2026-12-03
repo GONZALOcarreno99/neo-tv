@@ -94,7 +94,7 @@ public class RemoteActivity extends Activity {
     private String appsSig = "";
     private WifiManager.WifiLock wifiLock;
     private int pollCount, failStreak;
-    private long lastFind;
+    private long lastFind, lastRevive;
 
     private boolean land;
     private TextView statusText, powerLabel, cleanLabel, pcLabel, kbStatus, micLabel;
@@ -924,7 +924,7 @@ public class RemoteActivity extends Activity {
             }
             adb = null;
             keys = null;
-            adb = Adb.connect(host(), 5555, CONNECT_TIMEOUT_MS, Tv.keyPair(this), adbListener);
+            adb = Adb.connect(host(), Tv.port(this), CONNECT_TIMEOUT_MS, Tv.keyPair(this), adbListener);
             rememberMac();
             ensureHelper();
             startKeys();
@@ -1445,7 +1445,13 @@ public class RemoteActivity extends Activity {
                     next = 1500;
                     // ~6 s sin respuesta: puede que el router le haya dado otra IP a la TV
                     long now = System.currentTimeMillis();
-                    if (++failStreak >= 4 && now - lastFind > 120000) {
+                    boolean wireless = prefs.getBoolean("wireless", false);
+                    // depuración inalámbrica: si la TV se reinició, anuncia otro puerto
+                    if (++failStreak >= 2 && wireless && now - lastRevive > 15000) {
+                        lastRevive = now;
+                        if (Tv.reviveWireless(RemoteActivity.this)) next = 100;
+                    }
+                    if (failStreak >= 4 && !wireless && now - lastFind > 120000) {
                         lastFind = now;
                         ui.post(() -> setStatus("Buscando la TV en la red…", DIM));
                         final String ip = Tv.find(RemoteActivity.this, Tv.openPorts(RemoteActivity.this));
@@ -1469,24 +1475,33 @@ public class RemoteActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(24), dp(8), dp(24), 0);
         final EditText ip = new EditText(this);
-        ip.setText(host());
+        ip.setText(host().isEmpty() || Tv.port(this) == 5555 ? host() : host() + ":" + Tv.port(this));
+        ip.setHint("192.168.1.50  (o IP:puerto)");
         ip.setSingleLine(true);
         ip.setInputType(InputType.TYPE_CLASS_TEXT);
         box.addView(ip);
         TextView info = tv("La TV necesita «Depuración por red» activada en Opciones de desarrollador. "
-                + "La primera vez, acepta el aviso que aparece en la TV.", 13, DIM, "sans-serif");
+                + "La primera vez, acepta el aviso que aparece en la TV. Si tu TV solo tiene «Depuración inalámbrica», "
+                + "usa «Vincular con código».", 13, DIM, "sans-serif");
         box.addView(info, lin(-1, -2, 0, 8, 0, 0));
         final AlertDialog dlg = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle("IP de la TV")
                 .setView(box)
                 .setPositiveButton("Guardar", (d, w) -> {
-                    prefs.edit().putString("host", ip.getText().toString().trim()).remove("mac").remove("serial").apply();
+                    String v = ip.getText().toString().trim();
+                    int port = 5555, colon = v.lastIndexOf(':');
+                    if (colon > 0 && v.indexOf(':') == colon) {   // IPv4:puerto (depuración inalámbrica)
+                        try { port = Integer.parseInt(v.substring(colon + 1).trim()); } catch (NumberFormatException ignored) { /* 5555 */ }
+                        v = v.substring(0, colon);
+                    }
+                    prefs.edit().putString("host", v).putInt("port", port).remove("mac").remove("serial").apply();
                     io.post(this::fail);
                 })
                 .setNeutralButton("Buscar TV", (d, w) -> scan())
                 .setNegativeButton("Cancelar", null)
                 .create();
-        box.addView(chipBtn("Optimizar TV", true, () -> { dlg.dismiss(); optimize(); }), lin(-1, 48, 0, 16, 0, 4));
+        box.addView(chipBtn("Vincular con código", false, () -> { dlg.dismiss(); showPair(); }), lin(-1, 48, 0, 16, 0, 4));
+        box.addView(chipBtn("Optimizar TV", true, () -> { dlg.dismiss(); optimize(); }), lin(-1, 48, 0, 8, 0, 4));
         dlg.show();
     }
 
@@ -1504,7 +1519,7 @@ public class RemoteActivity extends Activity {
             String known = Tv.find(this, found);
             final String ip = known != null ? known : found.isEmpty() ? null : found.get(0);
             if (known == null && ip != null)
-                prefs.edit().putString("host", ip).remove("mac").remove("serial").apply();
+                prefs.edit().putString("host", ip).putInt("port", 5555).remove("mac").remove("serial").apply();
             scanning = false;
             final boolean lan = Tv.onLan(this);
             ui.post(() -> {
@@ -1530,15 +1545,77 @@ public class RemoteActivity extends Activity {
                 + "(o «ADB por red»).\n"
                 + "3. Revisa que la TV y este celular estén en el mismo Wi-Fi (no en la red de invitados).\n"
                 + "4. Toca «Buscar otra vez» y acepta en la TV «Permitir siempre».\n\n"
-                + "Si tu TV solo tiene «Depuración inalámbrica» (con código de vinculación), todavía no es compatible: "
-                + "mira la guía en github.com/GONZALOcarreno99/neo-tv.";
+                + "¿Tu TV solo tiene «Depuración inalámbrica» (Google TV, Android 11 o más nuevo)? Toca «Vincular con código».";
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
                 .setTitle(lan ? "No encontré la TV" : "Sin Wi-Fi")
                 .setMessage(msg)
                 .setPositiveButton("Buscar otra vez", (d, w) -> scan())
-                .setNeutralButton("Escribir IP", (d, w) -> showSettings())
-                .setNegativeButton("Cerrar", null)
+                .setNeutralButton("Vincular con código", (d, w) -> showPair())
+                .setNegativeButton("Escribir IP", (d, w) -> showSettings())
                 .show();
+    }
+
+    /** «Depuración inalámbrica»: vincular con el código de 6 cifras que muestra la TV. */
+    private void showPair() {
+        if (isFinishing()) return;
+        if (!AdbTls.canPair()) {
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("Vincular con código")
+                    .setMessage("Para vincular con código, este celular necesita Android 12 o más nuevo. "
+                            + "Prueba desde otro celular o tablet, o con una PC (mira la guía en github.com/GONZALOcarreno99/neo-tv).")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24), dp(8), dp(24), 0);
+        box.addView(tv("En la TV: Ajustes › Sistema › Opciones de desarrollador › Depuración inalámbrica: actívala y "
+                + "elige «Vincular dispositivo con código de vinculación». Deja esa ventana abierta y escribe aquí el código.",
+                13, DIM, "sans-serif"), lin(-1, -2, 0, 0, 0, 8));
+        final EditText code = new EditText(this);
+        code.setHint("Código de 6 números");
+        code.setSingleLine(true);
+        code.setInputType(InputType.TYPE_CLASS_NUMBER);
+        box.addView(code);
+        final EditText where = new EditText(this);
+        where.setHint("IP:puerto (opcional, lo busco solo)");
+        where.setSingleLine(true);
+        where.setInputType(InputType.TYPE_CLASS_TEXT);
+        box.addView(where);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Vincular con código")
+                .setView(box)
+                .setPositiveButton("Vincular", (d, w) -> pair(where.getText().toString(), code.getText().toString()))
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void pair(final String where, final String code) {
+        setStatus("Vinculando…", ACCENT);
+        new Thread(() -> {
+            String msg;
+            boolean ok;
+            try {
+                msg = Tv.pairWireless(this, where, code);
+                ok = true;
+            } catch (Exception e) {
+                msg = e.getMessage() == null ? "No se pudo vincular" : e.getMessage();
+                ok = false;
+            }
+            final String m = msg;
+            final boolean good = ok;
+            ui.post(() -> {
+                setStatus(good ? "TV vinculada" : "No se pudo vincular", good ? GREEN : RED);
+                AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                        .setTitle(good ? "Depuración inalámbrica" : "No se pudo vincular")
+                        .setMessage(m)
+                        .setPositiveButton("OK", null);
+                if (!good) b.setNeutralButton("Reintentar", (d, w) -> showPair());
+                if (!isFinishing()) b.show();
+                io.post(this::fail);
+            });
+        }, "pair").start();
     }
 
     // ---------- optimizar la TV (el trabajo lo hace optimizer/optimizar.sh dentro de la TV) ----------
